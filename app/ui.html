@@ -1,207 +1,143 @@
 <!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8">
-<!-- Интерфейс «Камеры собаки» в стилистике приложения «Дом»: размытые обои, полупрозрачная боковая панель,
-     пилюли, разделы с заголовками, плитки устройств (вкл — белая, выкл — полупрозрачная), плитка камеры с превью.
+<!-- «Камера собаки»: компактный пульт в стилистике приложения «Дом» — только плитки.
      Состояние приходит из Swift: update(state). Клики: window.webkit.messageHandlers.app.postMessage(cmd). -->
 <style>
   * { box-sizing:border-box; margin:0; padding:0; -webkit-user-select:none; cursor:default; }
-  html,body { width:960px; height:600px; overflow:hidden; background:#2b2d33;
+  html,body { width:540px; height:440px; overflow:hidden; background:#2b2d33;
     font-family:-apple-system,"SF Pro Text","SF Pro Display","Helvetica Neue",sans-serif; -webkit-font-smoothing:antialiased;
-    font-variant-numeric:tabular-nums; }
-
-  /* обои: размытый закат над полем, как фон «Дома» */
+    font-variant-numeric:tabular-nums; color:#fff; }
   .wall { position:absolute; inset:0;
     background:
-      radial-gradient(420px 260px at 62% 66%, rgba(255,236,190,.95), rgba(255,206,120,.55) 35%, rgba(255,180,90,0) 70%),
-      radial-gradient(900px 300px at 50% 100%, rgba(160,110,50,.9), rgba(120,80,40,0) 70%),
+      radial-gradient(300px 200px at 60% 70%, rgba(255,236,190,.9), rgba(255,206,120,.5) 35%, rgba(255,180,90,0) 70%),
+      radial-gradient(600px 220px at 50% 100%, rgba(160,110,50,.9), rgba(120,80,40,0) 70%),
       linear-gradient(#8fb3d6 0%, #a9c1d4 30%, #d9c9a8 55%, #b89462 75%, #6e5532 100%); }
-  .wall::after { content:""; position:absolute; inset:0; background:rgba(0,0,0,.08); }
+  .wall::after { content:""; position:absolute; inset:0; background:rgba(0,0,0,.10); }
+  .page { position:absolute; inset:0; padding:12px 20px 16px; display:flex; flex-direction:column; gap:12px; }
 
-  /* боковая панель */
-  .side { position:absolute; left:10px; top:10px; bottom:10px; width:200px; border-radius:16px;
-    background:rgba(40,44,52,.62); -webkit-backdrop-filter:blur(30px) saturate(1.4); backdrop-filter:blur(30px) saturate(1.4);
-    box-shadow:0 0 0 .5px rgba(255,255,255,.12) inset, 0 8px 30px rgba(0,0,0,.18); padding:52px 10px 10px; color:#fff; }
-  .nav.btnav { cursor:pointer; } .nav.btnav:hover { background:rgba(255,255,255,.08); }
-  .nav { display:flex; align-items:center; gap:9px; height:30px; padding:0 9px; border-radius:8px; font-size:13px; color:rgba(255,255,255,.92); }
-  .nav.act { background:rgba(255,255,255,.12); }
-  .nav.act .ic { color:#ff9f0a; } .nav.act span { color:#ff9f0a; }
-  .nav .ic { width:18px; height:18px; display:flex; align-items:center; justify-content:center; color:rgba(255,255,255,.85); }
-  .nav .dot { margin-left:auto; width:8px; height:8px; border-radius:50%; background:#8e8e93; }
-  .grp { font-size:11px; font-weight:600; color:rgba(255,255,255,.5); margin:16px 9px 6px; }
+  .top { height:28px; display:flex; align-items:center; padding-left:64px; }
+  .title { font-size:15px; font-weight:700; text-shadow:0 1px 2px rgba(0,0,0,.18); }
 
-  /* основная область */
-  .main { position:absolute; left:226px; right:0; top:0; bottom:0; padding:14px 22px 0 14px; color:#fff; }
-  .home { font-size:15px; font-weight:700; height:24px; text-shadow:0 1px 2px rgba(0,0,0,.15); }
-  .chips { display:flex; gap:8px; margin-top:16px; }
-  .chip { height:34px; padding:0 12px 0 8px; border-radius:17px; display:flex; align-items:center; gap:7px;
-    background:rgba(70,76,88,.55); -webkit-backdrop-filter:blur(20px); backdrop-filter:blur(20px);
-    box-shadow:0 0 0 .5px rgba(255,255,255,.12) inset; }
+  .glass { background:rgba(80,84,92,.55); -webkit-backdrop-filter:blur(24px) saturate(1.3); backdrop-filter:blur(24px) saturate(1.3);
+    box-shadow:0 0 0 .5px rgba(255,255,255,.14) inset; }
+
+  .chips { display:flex; gap:8px; }
+  .chip { height:34px; padding:0 13px 0 9px; border-radius:17px; display:flex; align-items:center; gap:8px; }
   .chip .ic { width:18px; height:18px; display:flex; align-items:center; justify-content:center; }
   .chip b { font-size:11px; font-weight:600; display:block; line-height:13px; }
-  .chip small { font-size:10px; color:rgba(255,255,255,.72); display:block; line-height:12px; }
+  .chip small { font-size:10.5px; color:rgba(255,255,255,.75); display:block; line-height:13px; }
 
-  .sec { font-size:13px; font-weight:700; margin:20px 0 9px; display:flex; align-items:center; gap:5px; text-shadow:0 1px 2px rgba(0,0,0,.15); }
-  .sec i { font-style:normal; color:rgba(255,255,255,.7); font-weight:600; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .grid3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; }
 
-  .row { display:flex; gap:10px; }
-  /* плитка камеры 16:9 */
-  .camtile { width:328px; height:184px; border-radius:16px; overflow:hidden; position:relative; background:#1c1c1e;
-    box-shadow:0 0 0 .5px rgba(255,255,255,.1) inset, 0 6px 18px rgba(0,0,0,.18); }
-  .camtile img { width:100%; height:100%; object-fit:cover; display:block; opacity:0; transition:opacity .4s; }
-  .camtile img.on { opacity:1; }
-  .camtile .ph { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px;
-    color:rgba(255,255,255,.55); font-size:12px; font-weight:500; }
-  .camtile .badge { position:absolute; left:10px; bottom:9px; font-size:11px; font-weight:700; color:#fff; display:flex; align-items:center; gap:6px;
-    text-shadow:0 1px 3px rgba(0,0,0,.6); }
-  .camtile .live { position:absolute; left:10px; top:10px; height:20px; padding:0 8px; border-radius:10px; font-size:10px; font-weight:800;
-    letter-spacing:.04em; background:#ff9f0a; color:#1c1c1e; display:none; align-items:center; }
-  .camtile .live.on { display:flex; }
-  .camtile .rate { position:absolute; right:10px; bottom:9px; font-size:10.5px; font-weight:600; color:rgba(255,255,255,.85); text-shadow:0 1px 3px rgba(0,0,0,.6); }
-
-  /* плитки устройств, как в «Доме» */
-  .tile { width:160px; height:72px; border-radius:16px; padding:10px 12px; position:relative; display:flex; gap:10px; align-items:center;
-    background:rgba(80,84,92,.55); -webkit-backdrop-filter:blur(24px) saturate(1.3); backdrop-filter:blur(24px) saturate(1.3);
-    box-shadow:0 0 0 .5px rgba(255,255,255,.12) inset; color:#fff; cursor:pointer; transition:transform .12s, background .25s; }
+  /* плитки, как в «Доме»: вкл — белая, выкл — полупрозрачная */
+  .tile { height:72px; border-radius:16px; padding:0 14px; display:flex; gap:11px; align-items:center; cursor:pointer;
+    transition:transform .12s, background .25s, color .25s; }
   .tile:active { transform:scale(.97); }
-  .tile .ic { width:36px; height:36px; border-radius:50%; flex:none; display:flex; align-items:center; justify-content:center;
-    background:rgba(255,255,255,.16); color:#fff; transition:background .25s, color .25s; }
-  .tile .nm { font-size:13px; font-weight:700; line-height:16px; }
-  .tile .st { font-size:11.5px; color:rgba(255,255,255,.7); line-height:15px; display:flex; align-items:center; gap:5px; margin-top:1px; }
-  .tile .st .d { width:7px; height:7px; border-radius:50%; background:#8e8e93; flex:none; }
-  .tile.on { background:rgba(255,255,255,.94); color:#1c1c1e; }
+  .tile .ic { width:38px; height:38px; border-radius:50%; flex:none; display:flex; align-items:center; justify-content:center;
+    background:rgba(255,255,255,.16); color:#fff; transition:background .25s; }
+  .tile .nm { font-size:13.5px; font-weight:700; line-height:17px; }
+  .tile .st { font-size:12px; color:rgba(255,255,255,.75); line-height:16px; display:flex; align-items:center; gap:6px; margin-top:1px; }
+  .tile.on { background:rgba(255,255,255,.95); color:#1c1c1e; }
   .tile.on .st { color:#6e6e73; }
-  .tile.hb.on .ic { background:#30b0ff; color:#fff; }
-  .tile.cam.on .ic { background:#ff9f0a; color:#fff; }
-  .tile.wide { width:330px; }
+  .tile.hb.on .ic { background:#30b0ff; }
+  .tile.cam.on .ic { background:#ff9f0a; }
 
-  .d.ok { background:#30d158 !important; box-shadow:0 0 0 2px rgba(48,209,88,.22); }
-  .d.wait { background:#ffd60a !important; box-shadow:0 0 0 2px rgba(255,214,10,.25); }
-  .d.err { background:#ff453a !important; box-shadow:0 0 0 2px rgba(255,69,58,.25); }
-  .d.off { background:#8e8e93 !important; }
+  .small { height:46px; border-radius:14px; padding:0 10px; display:flex; align-items:center; gap:8px; cursor:pointer; white-space:nowrap;
+    font-size:12px; font-weight:600; transition:transform .12s, background .2s; }
+  .small:hover { background:rgba(96,100,110,.62); }
+  .small:active { transform:scale(.97); }
+  .small .ic { width:26px; height:26px; border-radius:50%; background:rgba(255,255,255,.16); display:flex; align-items:center; justify-content:center; flex:none; }
 
-  /* подробности под плитками */
-  .detail { font-size:11.5px; color:rgba(255,255,255,.9); margin-top:9px; min-height:15px; text-shadow:0 1px 2px rgba(0,0,0,.25); }
+  .d { width:8px; height:8px; border-radius:50%; background:#8e8e93; flex:none; display:inline-block; }
+  .d.ok { background:#30d158; box-shadow:0 0 0 2px rgba(48,209,88,.25); }
+  .d.wait { background:#ffd60a; box-shadow:0 0 0 2px rgba(255,214,10,.28); }
+  .d.err { background:#ff453a; box-shadow:0 0 0 2px rgba(255,69,58,.28); }
 
-  /* плитка «Добавить в Дом» */
-  .addtile { width:500px; height:120px; border-radius:16px; padding:10px; display:flex; gap:12px; align-items:center;
-    background:rgba(80,84,92,.55); -webkit-backdrop-filter:blur(24px) saturate(1.3); backdrop-filter:blur(24px) saturate(1.3);
-    box-shadow:0 0 0 .5px rgba(255,255,255,.12) inset; }
-  .addtile img { width:100px; height:100px; border-radius:10px; background:#fff; image-rendering:pixelated; padding:4px; }
-  .addtile .t { font-size:11.5px; color:rgba(255,255,255,.75); line-height:15px; }
-  .addtile .code { font-size:22px; font-weight:700; letter-spacing:.02em; margin:3px 0 7px; }
+  .add { border-radius:16px; padding:12px; display:flex; gap:14px; align-items:center; }
+  .add img { width:96px; height:96px; border-radius:10px; background:#fff; image-rendering:pixelated; padding:4px; flex:none; }
+  .add .h { font-size:13.5px; font-weight:700; }
+  .add .t { font-size:11.5px; color:rgba(255,255,255,.78); line-height:15px; margin-top:3px; }
+  .add .code { font-size:24px; font-weight:700; letter-spacing:.02em; margin:6px 0 6px; }
   .link { font-size:11.5px; font-weight:600; color:#ffd8a0; cursor:pointer; }
   .link:hover { text-decoration:underline; }
 
-  /* нижняя строка */
-  .foot { position:absolute; left:240px; right:22px; pointer-events:none; bottom:12px; display:flex; align-items:center; gap:8px; color:#fff; }
-  .msg { flex:1; min-width:0; height:34px; border-radius:17px; padding:0 14px; display:flex; align-items:center; gap:8px; font-size:12px; white-space:nowrap;
-    background:rgba(40,44,52,.6); -webkit-backdrop-filter:blur(20px); backdrop-filter:blur(20px); box-shadow:0 0 0 .5px rgba(255,255,255,.12) inset; }
-  .btn { height:34px; padding:0 13px; border-radius:17px; font-size:12px; font-weight:600; display:flex; align-items:center; cursor:pointer;
-    background:rgba(40,44,52,.6); -webkit-backdrop-filter:blur(20px); backdrop-filter:blur(20px); box-shadow:0 0 0 .5px rgba(255,255,255,.12) inset; }
-  .btn:hover { background:rgba(60,64,74,.7); }
+  .status { margin-top:2px; height:36px; border-radius:18px; padding:0 14px; display:flex; align-items:center; gap:9px; font-size:12px;
+    background:rgba(40,44,52,.62); -webkit-backdrop-filter:blur(20px); backdrop-filter:blur(20px); box-shadow:0 0 0 .5px rgba(255,255,255,.12) inset;
+    white-space:nowrap; overflow:hidden; }
+  .status span { overflow:hidden; text-overflow:ellipsis; }
 </style></head>
 <body>
-<div class="wall" data-drag></div>
-
-<!-- значки (SF-подобные, вектор) -->
+<div class="wall"></div>
 <svg width="0" height="0" style="position:absolute">
   <symbol id="i-house" viewBox="0 0 24 24"><path fill="currentColor" d="M12 3.2 2.6 11a.9.9 0 0 0 1.15 1.38L5 11.33V19.5A1.5 1.5 0 0 0 6.5 21H10v-5.5h4V21h3.5a1.5 1.5 0 0 0 1.5-1.5v-8.17l1.25 1.05A.9.9 0 0 0 21.4 11Z"/></symbol>
   <symbol id="i-bridge" viewBox="0 0 24 24"><path fill="currentColor" d="M3 17h18v2H3zM5 9.5a7 7 0 0 1 14 0V17h-2V9.5a5 5 0 0 0-10 0V17H5zM11 6h2v11h-2z"/></symbol>
   <symbol id="i-cam" viewBox="0 0 24 24"><path fill="currentColor" d="M4 6.5h10.5A2.5 2.5 0 0 1 17 9v.9l3.3-2.1a.9.9 0 0 1 1.4.76v6.9a.9.9 0 0 1-1.4.76L17 14.1v.9a2.5 2.5 0 0 1-2.5 2.5H4A2.5 2.5 0 0 1 1.5 15V9A2.5 2.5 0 0 1 4 6.5Z"/></symbol>
-  <symbol id="i-qr" viewBox="0 0 24 24"><path fill="currentColor" d="M3 3h8v8H3zm2 2v4h4V5zm8-2h8v8h-8zm2 2v4h4V5zM3 13h8v8H3zm2 2v4h4v-4zm8-2h3v3h-3zm5 0h3v3h-3zm-5 5h3v3h-3zm5 0h3v3h-3z"/></symbol>
-  <symbol id="i-wifi" viewBox="0 0 24 24"><path fill="currentColor" d="M12 18.5a1.8 1.8 0 1 1 0 .01ZM5.2 11.6a9.7 9.7 0 0 1 13.6 0l-1.5 1.5a7.6 7.6 0 0 0-10.6 0Zm3.1 3.1a5.3 5.3 0 0 1 7.4 0l-1.5 1.5a3.2 3.2 0 0 0-4.4 0ZM2 8.4a14.2 14.2 0 0 1 20 0l-1.5 1.5a12 12 0 0 0-17 0Z"/></symbol>
-  <symbol id="i-eye" viewBox="0 0 24 24"><path fill="currentColor" d="M12 5c5 0 9 4.3 10 7-1 2.7-5 7-10 7S3 14.7 2 12c1-2.7 5-7 10-7Zm0 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0 2a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z"/></symbol>
   <symbol id="i-doc" viewBox="0 0 24 24"><path fill="currentColor" d="M6 2.5h8l5 5v13a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20.5v-16A2 2 0 0 1 6 2.5Zm7.5 1.6V8h3.9ZM8 12h8v1.6H8Zm0 3.5h8v1.6H8Z"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path fill="currentColor" d="M12 5c5 0 9 4.3 10 7-1 2.7-5 7-10 7S3 14.7 2 12c1-2.7 5-7 10-7Zm0 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0 2a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z"/></symbol>
   <symbol id="i-pod" viewBox="0 0 24 24"><path fill="currentColor" d="M12 3c4.4 0 7 2.2 7 6v6c0 3.8-2.6 6-7 6s-7-2.2-7-6V9c0-3.8 2.6-6 7-6Zm0 2.2c-2.6 0-4 .9-4 1.8s1.4 1.8 4 1.8 4-.9 4-1.8-1.4-1.8-4-1.8Z"/></symbol>
 </svg>
 
-<div class="side">
-  <div class="nav act"><div class="ic"><svg width="18" height="18"><use href="#i-house"/></svg></div><span>Камера собаки</span></div>
-  <div class="grp">Устройства</div>
-  <div class="nav ro"><div class="ic"><svg width="17" height="17"><use href="#i-bridge"/></svg></div>Homebridge<i class="dot d" id="navHB"></i></div>
-  <div class="nav ro"><div class="ic"><svg width="17" height="17"><use href="#i-cam"/></svg></div>Камера<i class="dot d" id="navCAM"></i></div>
-  <div class="grp">Сервис</div>
-  <div class="nav btnav" onclick="send('openHome')"><div class="ic"><svg width="17" height="17"><use href="#i-house"/></svg></div>Открыть «Дом»</div>
-  <div class="nav btnav" onclick="send('bridgeLog')"><div class="ic"><svg width="16" height="16"><use href="#i-doc"/></svg></div>Лог Homebridge</div>
-  <div class="nav btnav" onclick="send('camLog')"><div class="ic"><svg width="16" height="16"><use href="#i-doc"/></svg></div>Лог камеры</div>
-</div>
-
-<div class="main">
-  <div class="home" data-drag style="width:100%">Камера собаки</div>
+<div class="page">
+  <div class="top"><div class="title">Камера собаки</div></div>
 
   <div class="chips">
-    <div class="chip"><div class="ic" style="color:#64d2ff"><svg width="16" height="16"><use href="#i-wifi"/></svg></div><div><b>Сеть</b><small id="cNet">—</small></div></div>
-    <div class="chip"><div class="ic" style="color:#c7c7cc"><svg width="16" height="16"><use href="#i-pod"/></svg></div><div><b>Подключения</b><small id="cConn">—</small></div></div>
-    <div class="chip"><div class="ic" style="color:#ff9f0a"><svg width="16" height="16"><use href="#i-eye"/></svg></div><div><b>Смотрят</b><small id="cWatch">никто</small></div></div>
+    <div class="chip glass"><div class="ic" style="color:#e5e5ea"><svg width="16" height="16"><use href="#i-pod"/></svg></div><div><b>Подключения</b><small id="cConn">—</small></div></div>
+    <div class="chip glass"><div class="ic" style="color:#ff9f0a"><svg width="16" height="16"><use href="#i-eye"/></svg></div><div><b>Смотрят</b><small id="cWatch">—</small></div></div>
   </div>
 
-  <div class="sec">Камеры <i>›</i></div>
-  <div class="row">
-    <div class="camtile" onclick="send('openHome')" title="Открыть в «Доме»" style="cursor:pointer">
-      <img id="snap" alt="">
-      <div class="ph" id="ph"><svg width="34" height="34"><use href="#i-cam"/></svg><span id="phText">Камера выключена</span></div>
-      <div class="live" id="live">ПРЯМОЙ ЭФИР</div>
-      <div class="badge" id="badge">Собака</div>
-      <div class="rate" id="rate"></div>
+  <div class="grid">
+    <div class="tile glass hb" id="tHB" onclick="send('toggleBridge')">
+      <div class="ic"><svg width="20" height="20"><use href="#i-bridge"/></svg></div>
+      <div><div class="nm">Homebridge</div><div class="st"><i class="d" id="dHB"></i><span id="sHB">Выкл.</span></div></div>
     </div>
-    <div style="display:flex;flex-direction:column;gap:10px">
-      <div class="tile hb" id="tHB" onclick="send('toggleBridge')">
-        <div class="ic"><svg width="20" height="20"><use href="#i-bridge"/></svg></div>
-        <div><div class="nm">Homebridge</div><div class="st"><i class="d" id="dHB"></i><span id="sHB">Выкл.</span></div></div>
-      </div>
-      <div class="tile cam" id="tCAM" onclick="send('toggleCam')">
-        <div class="ic"><svg width="20" height="20"><use href="#i-cam"/></svg></div>
-        <div><div class="nm">Камера</div><div class="st"><i class="d" id="dCAM"></i><span id="sCAM">Выкл.</span></div></div>
-      </div>
+    <div class="tile glass cam" id="tCAM" onclick="send('toggleCam')">
+      <div class="ic"><svg width="20" height="20"><use href="#i-cam"/></svg></div>
+      <div><div class="nm">Камера</div><div class="st"><i class="d" id="dCAM"></i><span id="sCAM">Выкл.</span></div></div>
     </div>
   </div>
-  <div class="detail" id="detail"></div>
 
-  <div class="sec">Добавить в «Дом» <i>›</i></div>
-  <div class="addtile">
+  <div class="add glass">
     <img id="qr" alt="">
     <div>
-      <div class="t">В «Доме»: + → Добавить аксессуар,<br>отсканируй QR или введи код</div>
+      <div class="h">Добавить в «Дом»</div>
+      <div class="t">В «Доме»: + → Добавить аксессуар → отсканируй QR или введи код</div>
       <div class="code" id="pin">—</div>
       <div class="link" onclick="send('reset')">Сбросить сопряжение…</div>
     </div>
   </div>
-</div>
 
-<div class="foot">
-  <div class="msg"><i class="d" id="dMsg" style="width:8px;height:8px;border-radius:50%;display:inline-block"></i><span id="msg" style="overflow:hidden;text-overflow:ellipsis">—</span></div>
+  <div class="grid3">
+    <div class="small glass" onclick="send('openHome')"><div class="ic"><svg width="15" height="15"><use href="#i-house"/></svg></div>Открыть «Дом»</div>
+    <div class="small glass" onclick="send('bridgeLog')"><div class="ic"><svg width="14" height="14"><use href="#i-doc"/></svg></div>Лог Homebridge</div>
+    <div class="small glass" onclick="send('camLog')"><div class="ic"><svg width="14" height="14"><use href="#i-doc"/></svg></div>Лог камеры</div>
+  </div>
+
+  <div class="status"><i class="d" id="dMsg"></i><span id="msg">—</span></div>
 </div>
 
 <script>
 function send(cmd) { try { window.webkit.messageHandlers.app.postMessage(cmd); } catch (e) { console.log(cmd); } }
-const DOT = { on:'ok', starting:'wait', stopping:'wait', error:'err', off:'off' };
-function setDot(id, mode) { const e = document.getElementById(id); e.className = (e.className.includes('dot') ? 'dot ' : '') + 'd ' + (DOT[mode] || 'off'); }
+const DOT = { on:'ok', starting:'wait', stopping:'wait', error:'err', off:'' };
 function setTile(id, k) {
-  const t = document.getElementById('t' + id);
-  t.classList.toggle('on', k.mode === 'on' || k.mode === 'starting');
+  document.getElementById('t' + id).classList.toggle('on', k.mode === 'on' || k.mode === 'starting');
   document.getElementById('s' + id).textContent = k.title;
-  setDot('d' + id, k.mode); setDot('nav' + id, k.mode);
+  document.getElementById('d' + id).className = 'd ' + (DOT[k.mode] || '');
 }
+function plural(n, a, b, c) { const m10 = n % 10, m100 = n % 100; return m10 === 1 && m100 !== 11 ? a : (m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20)) ? b : c; }
 function update(s) {
   setTile('HB', s.bridge); setTile('CAM', s.cam);
-  const det = [s.bridge.mode !== 'on' ? s.bridge.detail : '', s.cam.mode !== 'on' ? s.cam.detail : ''].filter(Boolean)[0] || '';
-  document.getElementById('detail').textContent = det;
-  document.getElementById('cNet').textContent = s.net === '—' ? 'мост выключен' : (s.net === 'ДОСТУП ЕСТЬ' ? 'доступ есть' : 'нет доступа');
-  const n = s.conns; const w = (n % 10 === 1 && n % 100 !== 11) ? 'устройство' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20)) ? 'устройства' : 'устройств';
-  document.getElementById('cConn').textContent = s.bridge.mode !== 'on' ? 'мост выключен' : (n ? n + ' ' + w + ' «Дома»' : 'никого — нет HomePod/Apple TV?');
-  document.getElementById('cWatch').textContent = s.streams ? (s.streams === 1 ? 'сейчас 1' : 'сейчас ' + s.streams) : 'сейчас никто';
+  const n = s.conns;
+  document.getElementById('cConn').textContent = s.bridge.mode !== 'on' ? 'мост выключен' : (n ? n + ' ' + plural(n, 'устройство', 'устройства', 'устройств') + ' «Дома»' : 'никого');
+  document.getElementById('cWatch').textContent = s.streams ? 'сейчас ' + s.streams : 'сейчас никто';
   document.getElementById('pin').textContent = s.pin;
   if (s.qr) document.getElementById('qr').src = s.qr;
-  const camOn = s.cam.mode === 'on';
-  const img = document.getElementById('snap');
-  if (s.snap) img.src = s.snap;
-  img.classList.toggle('on', camOn && !!img.src);
-  document.getElementById('ph').style.display = camOn && img.src ? 'none' : 'flex';
-  document.getElementById('phText').textContent = s.cam.mode === 'off' ? 'Камера выключена' : s.cam.title;
-  document.getElementById('live').classList.toggle('on', s.streams > 0);
-  document.getElementById('rate').textContent = camOn && s.cam.kbps ? s.cam.kbps + ' КБ/с' : '';
-  document.getElementById('msg').textContent = s.hint.text;
-  document.getElementById('dMsg').className = 'd ' + ({ ok:'ok', warn:'wait', err:'err' }[s.hint.level] || 'off');
+  // в строке статуса — самое важное: ошибка или переход устройства, иначе общая подсказка
+  const issue = [s.bridge, s.cam].find(k => k.mode === 'error') || [s.bridge, s.cam].find(k => k.mode === 'starting' || k.mode === 'stopping');
+  const text = issue ? (issue.detail || issue.title) : s.hint.text;
+  const level = issue ? (issue.mode === 'error' ? 'err' : 'warn') : s.hint.level;
+  document.getElementById('msg').textContent = text;
+  document.getElementById('dMsg').className = 'd ' + ({ ok:'ok', warn:'wait', err:'err' }[level] || '');
 }
 </script>
 </body></html>

@@ -104,12 +104,9 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     var lastBytes = 0, lastBytesAt = Date(), kbps = 0, bytesGrowing = false
     var resetting = false
     var qrSentFor = ""
-    var snapData: String?          // превью кадра для плитки камеры (data URL)
-    var snapAt = Date.distantPast
-    var snapping = false
 
     func applicationDidFinishLaunching(_ n: Notification) {
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 600),
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 440),
                           styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.title = "Камера собаки"
         window.titlebarAppearsTransparent = true
@@ -126,8 +123,8 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         let root = NSView(frame: window.contentView!.bounds)
         root.autoresizingMask = [.width, .height]
         root.addSubview(web)
-        // полоса над заголовком (правее кнопок окна и боковой панели — там только надпись)
-        let strip = DragStrip(frame: NSRect(x: 220, y: root.bounds.height - 44, width: root.bounds.width - 220, height: 44))
+        // полоса над заголовком (правее кнопок окна — там только надпись)
+        let strip = DragStrip(frame: NSRect(x: 80, y: root.bounds.height - 40, width: root.bounds.width - 80, height: 40))
         strip.autoresizingMask = [.width, .minYMargin]
         root.addSubview(strip)
         window.contentView = root
@@ -232,22 +229,6 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
                                     "pin": pin(), "hint": hint]
         let qrKey = (try? FileManager.default.attributesOfItem(atPath: dir + "/QR для Дома.png")[.modificationDate] as? Date)?.description ?? ""
         if qrKey != qrSentFor, let q = qrDataURL() { state["qr"] = q; qrSentFor = qrKey }
-        // превью для плитки камеры: кадр из локального потока раз в 4 с (только пока камера работает)
-        if (c["mode"] as? String) == "on" {
-            if let sd = snapData { state["snap"] = sd; snapData = nil }
-            if !snapping && Date().timeIntervalSince(snapAt) > 4 {
-                snapping = true; snapAt = Date()
-                let out = NSTemporaryDirectory() + "dogcam-snap.jpg"
-                DispatchQueue.global().async {
-                    sh("/opt/homebrew/bin/ffmpeg -hide_banner -loglevel error -rtsp_transport tcp -i rtsp://127.0.0.1:8554/dog -frames:v 1 -vf scale=640:-2 -q:v 6 -y \(q(out))")
-                    let d = try? Data(contentsOf: URL(fileURLWithPath: out))
-                    DispatchQueue.main.async {
-                        if let d { self.snapData = "data:image/jpeg;base64," + d.base64EncodedString() }
-                        self.snapping = false
-                    }
-                }
-            }
-        }
         if let d = try? JSONSerialization.data(withJSONObject: state), let js = String(data: d, encoding: .utf8) {
             web.evaluateJavaScript("update(\(js))", completionHandler: nil)
         }
