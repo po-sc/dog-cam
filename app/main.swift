@@ -108,7 +108,7 @@ func ipv4Interfaces() -> [String] {
     return out
 }
 /// Интерфейс домашней сети для моста: тот, через который идёт маршрут по умолчанию.
-/// Если по умолчанию — VPN (utun, ZeroTier feth/zt…), берём первый Wi-Fi/Ethernet (en*) с адресом.
+/// Если по умолчанию — VPN (utun и т. п.), берём первый Wi-Fi/Ethernet (en*) с адресом.
 /// nil — слушать все интерфейсы.
 func homeInterface() -> String? {
     let def = sh("/sbin/route -n get default 2>/dev/null | awk '/interface:/{print $2}'")
