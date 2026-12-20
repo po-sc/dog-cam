@@ -112,7 +112,7 @@ codesign "${OPTS[@]}" --entitlements $ENT "$APP"
 codesign --verify --deep --strict "$APP" && echo "  подпись ок"
 
 echo "• dmg"
-DMG="$ROOT/dist/Камера-собаки-$SHORT.dmg"
+DMG="$ROOT/dist/DogCam-$SHORT.dmg"   # латиницей — так и в релизе на GitHub
 S=$B/dmg; rm -rf $S; mkdir -p $S
 ditto "$APP" "$S/$NAME.app"
 ln -s /Applications "$S/Программы (Applications)"
