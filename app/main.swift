@@ -6,6 +6,7 @@
 // Интерфейс — ui.html (стиль «Монолит», как VX-5) в WKWebView; Swift собирает состояние и шлёт его в update(state).
 import Cocoa
 import WebKit
+import AVFoundation
 
 let dir = NSString(string: "~/dog-cam").expandingTildeInPath
 let script = dir + "/Камера собаки.command"
@@ -88,6 +89,74 @@ struct Snap {
 }
 
 
+// ---- Что стримить: выбор камеры и микрофона (settings.json читает «Камера собаки.command»)
+let settingsPath = dir + "/settings.json"
+struct Source: Codable, Equatable { var camera: String; var mic: String; var width: Int; var height: Int; var pixfmt: String; var fps: Int }
+
+func videoDevices() -> [AVCaptureDevice] {
+    AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera, .external, .continuityCamera, .deskViewCamera],
+                                     mediaType: .video, position: .unspecified).devices
+}
+func audioDevices() -> [AVCaptureDevice] {
+    AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified).devices
+}
+/// Самый широкий кадр (не больше 1920×1440, горизонтальный), ~30 к/с, и формат пикселей, понятный ffmpeg avfoundation
+func bestFormat(_ d: AVCaptureDevice) -> (w: Int, h: Int, pix: String, fps: Int) {
+    var best: (w: Int, h: Int, pix: String, fps: Int)? = nil
+    for f in d.formats {
+        let dim = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
+        let w = Int(dim.width), h = Int(dim.height)
+        guard w >= h, w <= 1920, h <= 1440 else { continue }
+        // частота захвата должна быть из поддерживаемых: 30, если входит в диапазон, иначе ближайшая
+        // (выход скрипт всё равно приводит к 30 к/с). Пример: OBSBOT Virtual Camera умеет только 60–60.
+        let ranges = f.videoSupportedFrameRateRanges
+        guard let topRate = ranges.map({ $0.maxFrameRate }).max(), topRate >= 15 else { continue }
+        let fps: Int
+        if ranges.contains(where: { $0.minFrameRate <= 30 && 30 <= $0.maxFrameRate }) { fps = 30 }
+        else {
+            let candidates = ranges.flatMap { [$0.minFrameRate, $0.maxFrameRate] }.filter { $0 >= 15 }
+            fps = Int((candidates.min(by: { abs($0 - 30) < abs($1 - 30) }) ?? topRate).rounded())
+        }
+        let sub = CMFormatDescriptionGetMediaSubType(f.formatDescription)
+        let pix: String
+        switch sub {
+        case kCVPixelFormatType_422YpCbCr8: pix = "uyvy422"            // '2vuy'
+        case kCVPixelFormatType_422YpCbCr8_yuvs: pix = "yuyv422"       // 'yuvs'
+        case kCVPixelFormatType_32BGRA: pix = "bgr0"
+        default: pix = "nv12"                                            // '420v' / '420f'
+        }
+        if best == nil || w * h > best!.w * best!.h || (w * h == best!.w * best!.h && abs(fps - 30) < abs(best!.fps - 30)) {
+            best = (w, h, pix, fps)
+        }
+    }
+    return best ?? (1280, 720, "nv12", 30)
+}
+func loadSource() -> Source? {
+    guard let d = try? Data(contentsOf: URL(fileURLWithPath: settingsPath)) else { return nil }
+    return try? JSONDecoder().decode(Source.self, from: d)
+}
+func saveSource(_ s: Source) {
+    let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+    try? e.encode(s).write(to: URL(fileURLWithPath: settingsPath))
+}
+/// Заставка «Камера выключена» того же размера, что и камера (для бесшовного переключения в mediamtx)
+func rebuildPlaceholder(_ w: Int, _ h: Int) {
+    let ph = dir + "/placeholder"
+    sh("""
+    /opt/homebrew/bin/ffmpeg -hide_banner -loglevel error -loop 1 -framerate 30 -i \(q(ph + "/placeholder.png")) -f lavfi -i anullsrc=r=48000:cl=mono -t 2 \
+      -vf "scale=\(w):\(h):force_original_aspect_ratio=decrease,pad=\(w):\(h):(ow-iw)/2:(oh-ih)/2:color=0x1c1d22,format=yuv420p" \
+      -c:v libx264 -profile:v main -preset veryfast -tune stillimage -r 30 -g 15 -bf 0 -b:v 400k \
+      -c:a aac -b:a 32k -ar 48000 -ac 1 -shortest -movflags +faststart -f mp4 -y \(q(ph + "/placeholder.tmp.mp4")) \
+    && mv \(q(ph + "/placeholder.tmp.mp4")) \(q(ph + "/placeholder.mp4"))
+    """)
+    // mediamtx держит заставку в памяти: подменённый файл он читает со старыми параметрами (битая картинка).
+    // Перезапускаем его; если сторож потока жив, он сам поднимет mediamtx, иначе поднимаем сами.
+    sh("""
+    pkill -f '^mediamtx .*dog-cam/mediamtx.yml'; sleep 3
+    pgrep -f '^mediamtx .*dog-cam/mediamtx.yml' >/dev/null || (cd \(q(dir)) && nohup mediamtx mediamtx.yml >> mediamtx.log 2>&1 &)
+    """)
+}
+
 /// Прозрачная полоса сверху окна: за неё окно перетаскивается (WebView сам этого не даёт)
 final class DragStrip: NSView {
     override var mouseDownCanMoveWindow: Bool { true }
@@ -107,9 +176,10 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     var lastBytes = 0, lastBytesAt = Date(), kbps = 0, bytesGrowing = false
     var resetting = false
     var qrSentFor = ""
+    var devicesSentKey = ""
 
     func applicationDidFinishLaunching(_ n: Notification) {
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 428),
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 476),
                           styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.title = "Камера собаки"
         window.titlebarAppearsTransparent = true
@@ -166,7 +236,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         if s.streamReady, lastBytes > 0, s.streamBytes >= lastBytes, dt > 0.3 {
             kbps = Int(Double(s.streamBytes - lastBytes) / dt / 1024)
         } else if !s.streamReady { kbps = 0 }
-        bytesGrowing = kbps > 100
+        bytesGrowing = kbps > 14   // статичная картинка ~30 КБ/с — тоже «идёт»; настоящее зависание ловит сторож захвата
         lastBytes = s.streamBytes; lastBytesAt = now
         snap = s
         guard loaded else { return }
@@ -234,12 +304,26 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
                                     "pin": pin(), "hint": hint]
         let qrKey = (try? FileManager.default.attributesOfItem(atPath: dir + "/QR для Дома.png")[.modificationDate] as? Date)?.description ?? ""
         if qrKey != qrSentFor, let q = qrDataURL() { state["qr"] = q; qrSentFor = qrKey }
+        // список камер и микрофонов — только когда что-то поменялось (подключили веб-камеру и т. п.)
+        let cams = videoDevices().map { $0.localizedName }, mics = audioDevices().map { $0.localizedName }
+        let cur = loadSource()
+        let curCam = cur?.camera ?? "HD-камера FaceTime", curMic = cur?.mic ?? "Микрофон MacBook Pro"
+        let curFmt = cur.map { "\($0.width)×\($0.height)" } ?? "1760×1328"
+        let key = cams.joined(separator: "|") + "#" + mics.joined(separator: "|") + "#" + curCam + "#" + curMic + "#" + curFmt
+        if key != devicesSentKey {
+            state["devices"] = ["cams": cams, "mics": mics, "cam": curCam, "mic": curMic, "fmt": curFmt]
+            devicesSentKey = key
+        }
         if let d = try? JSONSerialization.data(withJSONObject: state), let js = String(data: d, encoding: .utf8) {
             web.evaluateJavaScript("update(\(js))", completionHandler: nil)
         }
     }
 
     func userContentController(_ u: WKUserContentController, didReceive m: WKScriptMessage) {
+        if let d = m.body as? [String: Any], (d["cmd"] as? String) == "setSource",
+           let cam = d["camera"] as? String, let mic = d["mic"] as? String {
+            setSource(camera: cam, mic: mic); return
+        }
         switch m.body as? String ?? "" {
         case "toggleBridge": toggleBridge()
         case "toggleCam": toggleCam()
@@ -248,6 +332,28 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         case "camLog": sh("open -a Console \(q(dir + "/capture.log"))")
         case "openHome": sh("open -b com.apple.Home")
         default: break
+        }
+    }
+
+    /// Выбрали другую камеру или микрофон: подобрать режим, сохранить, подогнать заставку, перезапустить камеру
+    func setSource(camera: String, mic: String) {
+        guard let dev = videoDevices().first(where: { $0.localizedName == camera }) else { return }
+        let f = bestFormat(dev)
+        let new = Source(camera: camera, mic: mic, width: f.w, height: f.h, pixfmt: f.pix, fps: f.fps)
+        let old = loadSource()
+        guard new != old else { return }
+        saveSource(new)
+        devicesSentKey = ""
+        let sizeChanged = old.map { $0.width != f.w || $0.height != f.h } ?? (f.w != 1760 || f.h != 1328)
+        let wasRunning = snap.camScript
+        camClickedAt = Date()
+        DispatchQueue.global().async {
+            if sizeChanged { rebuildPlaceholder(f.w, f.h) }
+            if wasRunning {
+                sh("kill -TERM $(pgrep -f '^/bin/zsh .*dog-cam/Камера собаки.command' | head -1); sleep 3")
+                sh("nohup /bin/zsh \(q(script)) >/dev/null 2>&1 &")
+            }
+            DispatchQueue.main.async { self.apply(self.snap); self.poll() }
         }
     }
 

@@ -18,3 +18,6 @@ hb/*.bak*
 hb/config.json.bak*
 # генерируется заново при сбросе сопряжения
 QR для Дома.png
+# выбор камеры/микрофона на этом Маке
+settings.json
+placeholder/placeholder.tmp.mp4

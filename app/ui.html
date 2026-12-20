@@ -4,7 +4,7 @@
      Состояние приходит из Swift: update(state). Клики: window.webkit.messageHandlers.app.postMessage(cmd). -->
 <style>
   * { box-sizing:border-box; margin:0; padding:0; -webkit-user-select:none; cursor:default; }
-  html,body { width:540px; height:428px; overflow:hidden; background:#2b2d33;
+  html,body { width:540px; height:476px; overflow:hidden; background:#2b2d33;
     font-family:-apple-system,"SF Pro Text","SF Pro Display","Helvetica Neue",sans-serif; -webkit-font-smoothing:antialiased;
     font-variant-numeric:tabular-nums; color:#fff; }
   .wall { position:absolute; inset:0;
@@ -62,6 +62,20 @@
   .link { font-size:11.5px; font-weight:600; color:#ffd8a0; cursor:pointer; }
   .link:hover { text-decoration:underline; }
 
+  /* выбор источника */
+  .src { border-radius:16px; padding:10px 14px; display:flex; gap:12px; align-items:center; }
+  .src > .ic { width:38px; height:38px; border-radius:50%; flex:none; display:flex; align-items:center; justify-content:center; background:rgba(255,255,255,.16); }
+  .src .col { flex:1; min-width:0; }
+  .src .h { font-size:13.5px; font-weight:700; }
+  .src .sel { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:6px; }
+  .src label { font-size:10.5px; color:rgba(255,255,255,.75); display:flex; flex-direction:column; gap:3px; min-width:0; }
+  .src select { -webkit-appearance:none; appearance:none; height:28px; border-radius:8px; border:0; padding:0 26px 0 10px; cursor:pointer;
+    font:600 12px -apple-system,"SF Pro Text",sans-serif; color:#fff; background:rgba(255,255,255,.14)
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6'><path d='M1 1l4 4 4-4' stroke='white' stroke-width='1.6' fill='none' stroke-linecap='round'/></svg>") no-repeat right 10px center;
+    box-shadow:0 0 0 .5px rgba(255,255,255,.18) inset; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; width:100%; }
+  .src select:hover { background-color:rgba(255,255,255,.2); }
+  .src .fmt { font-size:10.5px; color:rgba(255,255,255,.65); margin-top:5px; }
+
   /* увеличенный QR поверх окна */
   .qrbig { position:absolute; inset:0; z-index:10; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
     background:rgba(20,22,26,.55); -webkit-backdrop-filter:blur(18px); backdrop-filter:blur(18px);
@@ -91,11 +105,6 @@
 <div class="page">
   <div class="top"><div class="title">Камера собаки</div></div>
 
-  <div class="chips">
-    <div class="chip glass"><div class="ic" style="color:#e5e5ea"><svg width="16" height="16"><use href="#i-pod"/></svg></div><div><b>Подключения</b><small id="cConn">—</small></div></div>
-    <div class="chip glass"><div class="ic" style="color:#ff9f0a"><svg width="16" height="16"><use href="#i-eye"/></svg></div><div><b>Смотрят</b><small id="cWatch">—</small></div></div>
-  </div>
-
   <div class="grid">
     <div class="tile glass hb" id="tHB" onclick="send('toggleBridge')">
       <div class="ic"><svg width="20" height="20"><use href="#i-bridge"/></svg></div>
@@ -104,6 +113,18 @@
     <div class="tile glass cam" id="tCAM" onclick="send('toggleCam')">
       <div class="ic"><svg width="20" height="20"><use href="#i-cam"/></svg></div>
       <div><div class="nm">Камера</div><div class="st"><i class="d" id="dCAM"></i><span id="sCAM">Выкл.</span></div></div>
+    </div>
+  </div>
+
+  <div class="src glass">
+    <div class="ic"><svg width="18" height="18"><use href="#i-cam"/></svg></div>
+    <div class="col">
+      <div class="h">Что стримить</div>
+      <div class="sel">
+        <label>Камера<select id="selCam" onchange="pickSource()"></select></label>
+        <label>Микрофон<select id="selMic" onchange="pickSource()"></select></label>
+      </div>
+      <div class="fmt" id="fmt"></div>
     </div>
   </div>
 
@@ -148,11 +169,24 @@ function setTile(id, k) {
   document.getElementById('d' + id).className = 'd ' + (DOT[k.mode] || '');
 }
 function plural(n, a, b, c) { const m10 = n % 10, m100 = n % 100; return m10 === 1 && m100 !== 11 ? a : (m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20)) ? b : c; }
+function fillSelect(sel, items, cur) {
+  sel.innerHTML = '';
+  for (const [value, label] of items) { const o = document.createElement('option'); o.value = value; o.textContent = label; sel.appendChild(o); }
+  if (![...sel.options].some(o => o.value === cur)) { const o = document.createElement('option'); o.value = cur; o.textContent = cur + ' (не подключена)'; sel.appendChild(o); }
+  sel.value = cur;
+}
+function fillDevices(d) {
+  fillSelect(document.getElementById('selCam'), d.cams.map(n => [n, n]), d.cam);
+  fillSelect(document.getElementById('selMic'), [['none', 'Без звука'], ...d.mics.map(n => [n, n])], d.mic);
+  document.getElementById('fmt').textContent = 'Режим камеры: ' + d.fmt + ' — выбирается сам, самый широкий кадр';
+}
+function pickSource() {
+  try { window.webkit.messageHandlers.app.postMessage({ cmd: 'setSource', camera: document.getElementById('selCam').value, mic: document.getElementById('selMic').value }); }
+  catch (e) { console.log('setSource'); }
+}
 function update(s) {
   setTile('HB', s.bridge); setTile('CAM', s.cam);
-  const n = s.conns;
-  document.getElementById('cConn').textContent = s.bridge.mode !== 'on' ? 'мост выключен' : (n ? n + ' ' + plural(n, 'устройство', 'устройства', 'устройств') + ' «Дома»' : 'никого');
-  document.getElementById('cWatch').textContent = s.streams ? 'сейчас ' + s.streams : 'сейчас никто';
+  if (s.devices) fillDevices(s.devices);
   document.getElementById('pin').textContent = s.pin;
   if (s.qr) document.getElementById('qr').src = s.qr;
   // в строке статуса — самое важное: ошибка или переход устройства, иначе общая подсказка
