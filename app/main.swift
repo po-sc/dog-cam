@@ -109,7 +109,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     var qrSentFor = ""
 
     func applicationDidFinishLaunching(_ n: Notification) {
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 440),
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 428),
                           styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.title = "Камера собаки"
         window.titlebarAppearsTransparent = true
