@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<!-- Интерфейс «Камеры собаки» в стиле «Монолит» (как VX-5): чёрный матовый металл, свет сверху,
+     цвет только у включённого, только вектор. Состояние приходит из Swift: update(state). -->
+<style>
+  :root { --txt:#f1f1ee; --sub:#b9babd; --mute:#6d6f75; --quiet:#4d4f54;
+          --hb:#8fdcff; --cam:#ff7a3d; --warn:#ffc457; --err:#ff5a3c; }
+  * { box-sizing:border-box; margin:0; padding:0; -webkit-user-select:none; cursor:default; }
+  html,body { width:900px; height:540px; background:#0b0b0d; overflow:hidden;
+              font-family:Inter,"SF Pro Display",-apple-system,"Helvetica Neue",Arial,sans-serif;
+              font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased; }
+  .panel { position:absolute; inset:0; border-radius:16px; overflow:hidden;
+           background: radial-gradient(560px 300px at 450px -60px, rgba(255,255,255,.075), rgba(255,255,255,0) 100%),
+                       linear-gradient(#1c1d20 0%, #111214 50%, #0b0b0d 100%); }
+  .panel::after { content:""; position:absolute; inset:0; border-radius:16px; pointer-events:none;
+           border:1px solid transparent;
+           background: linear-gradient(rgba(255,255,255,.20), rgba(255,255,255,.05) 12%, rgba(255,255,255,.03)) border-box;
+           -webkit-mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0);
+           -webkit-mask-composite: xor; }
+  .groove { position:absolute; left:32px; right:32px; height:2px;
+            background: linear-gradient(rgba(0,0,0,.7) 0 1px, rgba(255,255,255,.045) 1px 2px); }
+  .caps { text-transform:uppercase; letter-spacing:.2em; font-weight:600; }
+
+  /* шапка */
+  .logo { position:absolute; left:88px; top:19px; font-size:21px; font-weight:700; letter-spacing:.01em; color:var(--txt); }
+  .logo b { color:var(--cam); font-weight:700; }
+  .subtitle { position:absolute; left:198px; top:27px; font-size:10px; color:var(--mute); letter-spacing:.30em; }
+  .meterbox { position:absolute; right:32px; top:20px; display:flex; align-items:center; gap:12px; }
+  .meterlbl { font-size:9px; color:var(--mute); letter-spacing:.2em; }
+  .well { background:#050506; border-radius:4px; position:relative;
+          box-shadow: inset 0 1px 0 rgba(0,0,0,.9), inset 0 -1px 0 rgba(255,255,255,.11); }
+  .meter { width:184px; height:17px; display:flex; gap:2px; padding:4px 5px; }
+  .seg { width:4px; height:9px; border-radius:1px; background:#1d1e21; }
+  .mono { font-family:"JetBrains Mono","SF Mono",Menlo,monospace; font-size:10px; color:var(--mute); min-width:72px; text-align:right; }
+  .live { font-size:9.5px; letter-spacing:.2em; font-weight:700; color:var(--quiet); display:flex; align-items:center; gap:6px; }
+  .live i { width:7px; height:7px; border-radius:50%; background:#2c2e32; display:inline-block; }
+  .live.on { color:#fff; } .live.on i { background:var(--err); box-shadow:0 0 0 3px rgba(255,90,60,.18); }
+
+  /* клавиши */
+  .key { position:absolute; left:32px; width:330px; height:96px; }
+  .key .pit { position:absolute; inset:-2.5px -2.5px -3.5px -2.5px; border-radius:12.5px; background:#050506;
+              box-shadow: inset 0 1px 0 rgba(0,0,0,.9), inset 0 -1px 0 rgba(255,255,255,.11); }
+  .key .body { position:absolute; inset:0; border-radius:10px; background:linear-gradient(#2a2c30,#18191c);
+               box-shadow: inset 0 1px 0 rgba(255,255,255,.20), inset 0 -1px 0 rgba(0,0,0,.4);
+               transition: transform .08s; cursor:pointer; }
+  .key .body:active { transform: translateY(1.5px); }
+  .key .light { position:absolute; inset:0; border-radius:10px; opacity:0; transition:opacity .25s; pointer-events:none; }
+  .key .lamp { position:absolute; left:19px; top:24px; width:6.4px; height:6.4px; border-radius:50%; background:#2c2e32;
+               box-shadow:0 0 0 1px rgba(0,0,0,.6); transition: background .25s, box-shadow .25s; }
+  .key .name { position:absolute; left:38px; top:15px; font-size:14.5px; font-weight:700; letter-spacing:.14em; color:#8b8d92; }
+  .key .state { position:absolute; left:38px; top:39px; font-size:8.6px; font-weight:600; letter-spacing:.16em; color:#54565b; }
+  .key .detail { position:absolute; left:38px; right:18px; top:58px; font-size:11px; line-height:1.35; color:#6d6f75; letter-spacing:0; }
+  .key .action { position:absolute; right:18px; top:15px; font-size:8.6px; font-weight:700; letter-spacing:.16em; color:#54565b; }
+  .key.on .name, .key.starting .name, .key.error .name { color:#fff; }
+  .key.on .detail, .key.error .detail, .key.starting .detail { color:#9fa1a6; }
+  .key.on .body, .key.starting .body, .key.error .body { transform: translateY(1.5px); }
+
+  /* QR */
+  .qrwell { position:absolute; left:400px; top:84px; width:216px; height:216px; border-radius:14px; padding:12px; }
+  .qrwell img { width:192px; height:192px; border-radius:6px; image-rendering:pixelated; background:#fff; display:block; }
+  .qrcap { position:absolute; left:400px; width:216px; text-align:center; }
+  .qrcap .t { top:312px; font-size:8px; color:var(--mute); letter-spacing:.16em; font-weight:600; position:absolute; width:100%; }
+  .pin { position:absolute; top:326px; width:100%; font-size:22px; font-weight:600; color:var(--txt); letter-spacing:.04em; }
+
+  /* показатели справа */
+  .stats { position:absolute; left:654px; right:32px; top:84px; }
+  .stat { height:72px; border-bottom:2px solid transparent; position:relative; }
+  .stat + .stat { margin-top:4px; }
+  .stat .k { font-size:8px; color:var(--mute); letter-spacing:.16em; font-weight:600; }
+  .stat .v { font-size:30px; font-weight:600; color:var(--txt); letter-spacing:-.02em; margin-top:6px; }
+  .stat .v small { font-size:11px; color:var(--mute); font-weight:600; letter-spacing:.12em; margin-left:4px; }
+  .stat .v.dim { color:#3a3c41; }
+
+  /* нижняя строка */
+  .hint { position:absolute; left:32px; right:32px; top:472px; font-size:12px; color:#9fa1a6; display:flex; gap:10px; align-items:baseline; }
+  .hint b { font-weight:700; letter-spacing:.12em; font-size:10px; text-transform:uppercase; white-space:nowrap; }
+  .tools { position:absolute; right:32px; top:498px; display:flex; gap:8px; }
+  .tools .left { position:absolute; }
+  .tool { height:24px; padding:0 12px; border-radius:7px; font-size:8.6px; font-weight:700; letter-spacing:.16em; color:#8b8d92;
+          background:linear-gradient(#2a2c30,#18191c); box-shadow: 0 0 0 2.5px #050506, inset 0 1px 0 rgba(255,255,255,.18);
+          display:flex; align-items:center; cursor:pointer; }
+  .tool:hover { color:#fff; } .tool:active { transform:translateY(1px); }
+  .tool.danger:hover { color:var(--err); }
+  .author { position:absolute; left:32px; top:504px; font-size:9px; color:var(--quiet); letter-spacing:.2em; font-weight:600; }
+</style></head>
+<body>
+<div class="panel">
+  <div class="logo">DOG<b>·</b>CAM</div>
+  <div class="subtitle caps">HomeKit camera</div>
+  <div class="meterbox">
+    <div class="live" id="live"><i></i>LIVE</div>
+    <div class="meterlbl caps">Stream</div>
+    <div class="well meter" id="meter"></div>
+    <div class="mono" id="rate">— KB/s</div>
+  </div>
+  <div class="groove" style="top:57px"></div>
+
+  <div class="key" id="kHB" style="top:92px" data-color="hb">
+    <div class="pit"></div>
+    <div class="body" onclick="send('toggleBridge')">
+      <div class="light"></div><div class="lamp"></div>
+      <div class="name">HOMEBRIDGE</div><div class="action" id="aHB">ВКЛ</div>
+      <div class="state" id="sHB">ВЫКЛЮЧЕН</div>
+      <div class="detail" id="dHB"></div>
+    </div>
+  </div>
+  <div class="key" id="kCAM" style="top:214px" data-color="cam">
+    <div class="pit"></div>
+    <div class="body" onclick="send('toggleCam')">
+      <div class="light"></div><div class="lamp"></div>
+      <div class="name">КАМЕРА</div><div class="action" id="aCAM">ВКЛ</div>
+      <div class="state" id="sCAM">ВЫКЛЮЧЕНА</div>
+      <div class="detail" id="dCAM"></div>
+    </div>
+  </div>
+
+  <div class="well qrwell"><img id="qr" alt=""></div>
+  <div class="qrcap"><div class="t caps">«Дом» → + → сканировать · код</div><div class="pin" id="pin">—</div></div>
+
+  <div class="stats">
+    <div class="stat"><div class="k caps">Смотрят сейчас</div><div class="v dim" id="vWatch">0</div></div>
+    <div class="groove" style="position:relative;left:0;right:0"></div>
+    <div class="stat"><div class="k caps">Подключений «Дома»</div><div class="v dim" id="vConn">0</div></div>
+    <div class="groove" style="position:relative;left:0;right:0"></div>
+    <div class="stat"><div class="k caps">Локальная сеть</div><div class="v dim" id="vNet" style="font-size:17px;margin-top:12px">—</div></div>
+  </div>
+
+  <div class="groove" style="top:455px"></div>
+  <div class="hint" id="hint"><b id="hintTag">—</b><span id="hintText"></span></div>
+  <div class="author caps">dog-cam · 1.1</div>
+  <div class="tools">
+    <div class="tool" onclick="send('bridgeLog')">ЛОГ HOMEBRIDGE</div>
+    <div class="tool" onclick="send('camLog')">ЛОГ КАМЕРЫ</div>
+    <div class="tool danger" onclick="send('reset')">СБРОСИТЬ СОПРЯЖЕНИЕ</div>
+  </div>
+</div>
+<script>
+const COL = { hb:'#8fdcff', cam:'#ff7a3d', warn:'#ffc457', err:'#ff5a3c' };
+const meter = document.getElementById('meter');
+for (let i = 0; i < 30; i++) { const s = document.createElement('div'); s.className = 'seg'; meter.appendChild(s); }
+function send(cmd) { try { window.webkit.messageHandlers.app.postMessage(cmd); } catch (e) { console.log(cmd); } }
+function hexA(h, a) { const n = parseInt(h.slice(1), 16); return `rgba(${n>>16},${(n>>8)&255},${n&255},${a})`; }
+function mix(h, w) { const n = parseInt(h.slice(1), 16), r=n>>16, g=(n>>8)&255, b=n&255;
+  return `rgb(${Math.round(r+(255-r)*w)},${Math.round(g+(255-g)*w)},${Math.round(b+(255-b)*w)})`; }
+function setKey(id, k) {
+  const el = document.getElementById('k' + id);
+  const c = k.mode === 'error' ? COL.err : (k.mode === 'starting' || k.mode === 'stopping') ? COL.warn : COL[el.dataset.color];
+  el.className = 'key ' + k.mode;
+  const lit = k.mode !== 'off';
+  el.querySelector('.light').style.opacity = lit ? 1 : 0;
+  el.querySelector('.light').style.background = `linear-gradient(${hexA(c,.34)}, ${hexA(c,.13)} 55%, ${hexA(c,.20)})`;
+  const lamp = el.querySelector('.lamp');
+  lamp.style.background = lit ? c : '#2c2e32';
+  lamp.style.boxShadow = lit ? `0 0 0 1px rgba(0,0,0,.6), 0 0 9px 3px ${hexA(c,.45)}` : '0 0 0 1px rgba(0,0,0,.6)';
+  document.getElementById('s' + id).textContent = k.title.toUpperCase();
+  document.getElementById('s' + id).style.color = lit ? mix(c, .25) : '#54565b';
+  document.getElementById('d' + id).textContent = k.detail || '';
+  document.getElementById('a' + id).textContent = k.on ? 'ВЫКЛ' : 'ВКЛ';
+  document.getElementById('a' + id).style.color = lit ? '#cfd0d3' : '#54565b';
+}
+function update(s) {
+  setKey('HB', s.bridge); setKey('CAM', s.cam);
+  const kbps = s.cam.kbps || 0;
+  document.getElementById('rate').textContent = kbps > 0 ? `${kbps} KB/s` : '— KB/s';
+  const lit = Math.min(30, Math.round(kbps / 700 * 30));
+  [...meter.children].forEach((seg, i) => {
+    seg.style.background = i < lit ? (i >= 27 ? COL.err : i >= 22 ? COL.warn : '#e8e8e5') : '#1d1e21';
+  });
+  document.getElementById('live').className = 'live' + (s.streams > 0 ? ' on' : '');
+  const w = document.getElementById('vWatch'); w.textContent = s.streams; w.className = 'v' + (s.streams ? '' : ' dim');
+  const c = document.getElementById('vConn'); c.innerHTML = s.conns + (s.conns ? '<small>' + (s.conns > 1 ? 'HOMEPOD + IPHONE' : 'УСТРОЙСТВО') + '</small>' : '');
+  c.className = 'v' + (s.conns ? '' : ' dim');
+  const n = document.getElementById('vNet'); n.textContent = s.net; n.className = 'v' + (s.net === 'ДОСТУП ЕСТЬ' ? '' : ' dim');
+  n.style.color = s.net === 'НЕТ ДОСТУПА' ? COL.err : '';
+  document.getElementById('pin').textContent = s.pin;
+  if (s.qr) document.getElementById('qr').src = s.qr;
+  const tag = document.getElementById('hintTag');
+  tag.textContent = s.hint.tag; tag.style.color = s.hint.level === 'ok' ? '#e8e8e5' : s.hint.level === 'warn' ? COL.warn : s.hint.level === 'err' ? COL.err : '#6d6f75';
+  document.getElementById('hintText').textContent = s.hint.text;
+}
+</script>
+</body></html>

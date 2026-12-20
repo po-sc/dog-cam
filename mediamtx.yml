@@ -1,0 +1,19 @@
+# Локальный RTSP-сервер: камера MacBook -> rtsp://127.0.0.1:8554/dog. Только стрим, без записи.
+logLevel: warn
+api: true
+apiAddress: 127.0.0.1:9997   # только локально: приложение проверяет, идёт ли поток
+metrics: false
+pprof: false
+playback: false
+rtsp: true
+rtspTransports: [tcp]
+rtspAddress: 127.0.0.1:8554
+rtmp: false
+hls: false
+webrtc: false
+srt: false
+moq: false
+paths:
+  dog:
+    source: publisher
+    record: false   # ничего не хранить на диске — только стрим
