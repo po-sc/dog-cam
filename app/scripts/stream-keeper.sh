@@ -29,7 +29,15 @@ trap cleanup INT TERM HUP EXIT
 echo "$(date '+%F %T') сторож потока: запущен" >> "$LOG/keeper.log"
 start_mediamtx
 # Мост выключили — сторож уходит (проверка раз в 2 с), поднимая mediamtx, если тот упал.
+# Приложение упало или его сняли (DOGCAM_APP_PID) — гасим мост: без приложения ничего не работает.
+APP=${DOGCAM_APP_PID:-}
 while kill -0 "$HB" 2>/dev/null; do
+  if [ -n "$APP" ] && ! kill -0 "$APP" 2>/dev/null; then
+    echo "$(date '+%F %T') приложение закрыто — выключаю мост" >> "$LOG/keeper.log"
+    kill "$HB" 2>/dev/null; for i in {1..32}; do kill -0 "$HB" 2>/dev/null || break; sleep 0.25; done
+    kill -9 "$HB" 2>/dev/null
+    break
+  fi
   start_mediamtx
   sleep 2
 done

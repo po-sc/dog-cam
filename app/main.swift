@@ -647,7 +647,8 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     }
 
     func launch(_ script: String, env: String = "") {
-        sh("\(env) nohup /bin/zsh \(q(scripts + "/" + script)) >/dev/null 2>&1 &")
+        // DOGCAM_APP_PID — скрипты следят за приложением и сами всё гасят, если оно упало или его сняли
+        sh("DOGCAM_APP_PID=\(getpid()) \(env) nohup /bin/zsh \(q(scripts + "/" + script)) >/dev/null 2>&1 &")
     }
 
     func startBridge() {
@@ -680,7 +681,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             work.async { self.stopBridgeSync() }
         } else {
             bridgeWanted = true
-            // отдельный фоновый процесс: переживает закрытие приложения
+            // фоновый процесс; закрыли приложение — выключается (applicationShouldTerminate)
             work.async { self.startBridge() }
         }
         apply(snap); poll()
@@ -778,6 +779,20 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
+
+    /// Закрыли окно или ⌘Q — выключить камеру и мост, потом выйти (мост закрывается до ~8 с).
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard alive("camera") || alive("homebridge") || alive("capture") else { return .terminateNow }
+        timer?.invalidate()
+        camWanted = false; bridgeWanted = false
+        work.async {
+            signal("camera")
+            self.stopBridgeSync()
+            waitExit("camera")
+            DispatchQueue.main.async { NSApp.reply(toApplicationShouldTerminate: true) }
+        }
+        return .terminateLater
+    }
 }
 
 let app = NSApplication.shared

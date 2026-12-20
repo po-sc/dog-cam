@@ -61,16 +61,19 @@ export PATH="$V/tools/bin:/usr/bin:/bin:/usr/sbin:/sbin"   # без brew: ник
 git -C $V/src/x264 checkout -q $X264_COMMIT
 (cd $V/dl && [ -f ffmpeg-$FF_V.tar.xz ] || curl -fsSLO https://ffmpeg.org/releases/ffmpeg-$FF_V.tar.xz)
 sha_ok $V/dl/ffmpeg-$FF_V.tar.xz $FF_SHA
+# ffmpeg вшивает строку configure (с путями -I/-L) в бинарник: собираем через нейтральный путь,
+# чтобы в раздаваемом ffmpeg не было путей и имени пользователя с машины сборки
+VB=/tmp/dogcam-vendor; ln -sfn "$V" $VB
 for a in arm64 x86_64; do
   [ -x $V/out/ffmpeg-$a ] && continue
-  P=$V/build-$a; rm -rf $P; mkdir -p $P/prefix
+  P=$VB/build-$a; rm -rf $P; mkdir -p $P/prefix
   host=$([ $a = arm64 ] && echo aarch64-apple-darwin || echo x86_64-apple-darwin)
   log x264 $a
-  rsync -a --delete $V/src/x264/ $P/x264/
+  rsync -a --delete $VB/src/x264/ $P/x264/
   (cd $P/x264 && CC="clang -arch $a" ./configure --host=$host --prefix=$P/prefix --enable-static --disable-cli --enable-pic \
       --extra-cflags="-mmacosx-version-min=12.0" >$P/x264.log 2>&1 && make -j$J >>$P/x264.log 2>&1 && make install >>$P/x264.log 2>&1)
   log ffmpeg $a
-  mkdir -p $P/ffmpeg && tar -xJf $V/dl/ffmpeg-$FF_V.tar.xz -C $P/ffmpeg --strip-components 1
+  mkdir -p $P/ffmpeg && tar -xJf $VB/dl/ffmpeg-$FF_V.tar.xz -C $P/ffmpeg --strip-components 1
   (cd $P/ffmpeg && PKG_CONFIG_LIBDIR=$P/prefix/lib/pkgconfig ./configure \
       --arch=$a --target-os=darwin --enable-cross-compile --cc="clang -arch $a" --cxx="clang++ -arch $a" \
       --extra-cflags="-mmacosx-version-min=12.0 -I$P/prefix/include" --extra-ldflags="-mmacosx-version-min=12.0 -L$P/prefix/lib" \

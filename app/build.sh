@@ -12,9 +12,9 @@ VERSION=$(git rev-list --count HEAD 2>/dev/null || echo 1)   # CFBundleVersion �
 SHORT=2.0
 MIN=13.5            # node 24 требует macOS 13.5+
 NAME="Камера собаки"
-mkdir -p $ROOT/dist && touch $ROOT/dist/.metadata_never_index   # Spotlight не показывает сборочную копию — только установленную
+mkdir -p $ROOT/dist
 B=$ROOT/dist/build; rm -rf $B; mkdir -p $B/icon.iconset
-APP="$ROOT/dist/$NAME.app"
+APP="$B/$NAME.app"   # временная копия: после сборки удаляется — на Маке остаётся только установленная
 
 uni() {  # uni <out> <swift-файлы…> [-- флаги] — universal-бинарник из Swift
   local out=$1; shift
@@ -88,10 +88,10 @@ cat > "$APP/Contents/Info.plist" <<P
 </dict></plist>
 P
 
-# Подпись: Developer ID (если есть) → Apple Development → ad-hoc.
-# Стабильная подпись важна: разрешения macOS (камера, микрофон) привязаны к ней и не слетают при обновлении.
+# Подпись: Developer ID (если есть, с hardened runtime — для нотаризации) → ad-hoc.
+# Сертификат «Apple Development» для раздачи не годится (Gatekeeper его всё равно не пропускает) и раскрывает
+# email Apple ID в подписи — используется только если явно задан: SIGN_ID="Apple Development: …".
 ID=${SIGN_ID:-$(security find-identity -v -p codesigning | grep -o '"Developer ID Application[^"]*"' | head -1 | tr -d '"')}
-[ -z "$ID" ] && ID=$(security find-identity -v -p codesigning | grep -o '"Apple Development[^"]*"' | head -1 | tr -d '"')
 [ -z "$ID" ] && ID=-
 echo "• подпись: $ID"
 OPTS=(--force --timestamp=none -s "$ID")
@@ -124,6 +124,15 @@ cp vendor.sh "$L/sources/vendor.sh"          # как собран ffmpeg (GPL: 
 rm -f "$DMG"
 hdiutil create -quiet -volname "$NAME" -srcfolder $S -fs HFS+ -format ULFO "$DMG"
 [ "$ID" != "-" ] && codesign --force -s "$ID" "$DMG"
-rm -rf $S   # временная копия приложения для .dmg — иначе Spotlight видит третью «Камеру собаки»
 du -sh "$APP" "$DMG"
+# INSTALL=1 — поставить в /Applications (закрыть запущенное приложение — оно само выключит мост и камеру)
+if [ -n "$INSTALL" ]; then
+  osascript -e 'quit app id "io.github.po-sc.dogcam"' 2>/dev/null; sleep 1
+  for i in {1..40}; do pgrep -f "/Applications/$NAME.app/Contents/MacOS/DogCam" >/dev/null || break; sleep 0.5; done
+  rm -rf "/Applications/$NAME.app" && ditto "$APP" "/Applications/$NAME.app" && echo "установлено: /Applications/$NAME.app"
+fi
+# сборочные копии .app не оставляем: иначе Spotlight и Launchpad показывают вторую «Камеру собаки»
+LSR=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+$LSR -u "$APP" "$S/$NAME.app" 2>/dev/null || true
+rm -rf $B
 echo "собрано: $DMG"

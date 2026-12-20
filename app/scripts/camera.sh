@@ -131,4 +131,17 @@ watchdog() {
 watchdog &
 PIDS+=($!)
 
+# 5. Приложение упало или его сняли — камера выключается сама (обычное закрытие выключает её из приложения)
+if [ -n "${DOGCAM_APP_PID:-}" ]; then
+  app_guard() {
+    trap - EXIT; trap 'exit 0' INT TERM HUP
+    while kill -0 "$DOGCAM_APP_PID" 2>/dev/null; do sleep 2; done
+    echo "$(date '+%F %T') приложение закрыто — выключаю камеру" >> "$LOG/capture.log"
+    kill -TERM $MAIN 2>/dev/null
+  }
+  MAIN=$$
+  app_guard &
+  PIDS+=($!)
+fi
+
 wait
