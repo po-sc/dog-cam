@@ -29,7 +29,7 @@ cat > $B/icon.swift <<'S'
 import Cocoa
 let s = Int(CommandLine.arguments[2])!
 let img = NSImage(size: NSSize(width: s, height: s)); img.lockFocus()
-NSColor(calibratedRed: 0.98, green: 0.85, blue: 0.55, alpha: 1).setFill()
+NSColor(calibratedRed: 0.42, green: 0.70, blue: 1.0, alpha: 1).setFill()   // голубая — версия для раздачи (локальная dev — жёлтая)
 NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: s, height: s), xRadius: CGFloat(s)/4.5, yRadius: CGFloat(s)/4.5).fill()
 let t = NSAttributedString(string: "🐶", attributes: [.font: NSFont.systemFont(ofSize: CGFloat(s)*0.7)])
 let sz = t.size(); t.draw(at: NSPoint(x: (CGFloat(s)-sz.width)/2, y: (CGFloat(s)-sz.height)/2))
@@ -123,5 +123,6 @@ cp vendor.sh "$L/sources/vendor.sh"          # как собран ffmpeg (GPL: 
 rm -f "$DMG"
 hdiutil create -quiet -volname "$NAME" -srcfolder $S -fs HFS+ -format ULFO "$DMG"
 [ "$ID" != "-" ] && codesign --force -s "$ID" "$DMG"
+rm -rf $S   # временная копия приложения для .dmg — иначе Spotlight видит третью «Камеру собаки»
 du -sh "$APP" "$DMG"
 echo "собрано: $DMG"
