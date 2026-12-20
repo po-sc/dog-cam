@@ -4,7 +4,7 @@
 //     с ограничением битрейта (-maxrate/-bufsize). Без этого libx264 кодирует High с уровнем на свой выбор,
 //     и iPhone может отбросить поток — «бесконечная загрузка».
 //  2. Звук: стандартный для HomeKit AAC-ELD, но через системный кодировщик Apple aac_at (-profile:a 38),
-//     т.к. в brew-ffmpeg нет libfdk_aac. frame_size = packet_time × sample_rate (обычно 30 мс × 16 кГц = 480).
+//     т.к. в ffmpeg нет libfdk_aac (несвободная лицензия). frame_size = packet_time × sample_rate (обычно 30 мс × 16 кГц = 480).
 // Запуск после каждого `npm i`:  node patch-homekit.js
 const fs = require('fs');
 const f = __dirname + '/node_modules/homebridge-camera-ffmpeg/dist/streamingDelegate.js';
@@ -117,13 +117,26 @@ rep(`            activeSession.mainProcess = new ffmpeg_1.FfmpegProcess(this.cam
                     request.audio.pt + ' ' + sessionInfo.audioSRTP.toString('base64') + ' ' + (request.audio.packet_time || 30) + ' ' + request.audio.max_bit_rate + ' ' + (this.videoConfig.audioRtpMode || 'au');
                 activeSession.audioProcess = (0, child_process_1.spawn)('/bin/sh', ['-c', cmd], { detached: true, env: process.env });
                 activeSession.audioProcess.stderr.on('data', (d) => this.log.debug('[eld] ' + String(d).trim(), this.cameraName, this.videoConfig.debug));
-                activeSession.audioProcess.on('exit', (code) => this.log.debug('[eld] exited ' + code, this.cameraName, this.videoConfig.debug));
+                activeSession.audioProcess.on('exit', (code, sig) => {
+                    // звук умер при живом видео — видно в логе без debug
+                    if (code) this.log.warn('Звук (ffmpeg | eld-sender) завершился с кодом ' + code + ' — переоткрой камеру в «Доме»', this.cameraName);
+                    else this.log.debug('[eld] exited ' + (code ?? sig), this.cameraName, this.videoConfig.debug);
+                });
             }`, 'запуск eld-sender');
 rep(`(_c = session.returnProcess) === null || _c === void 0 ? void 0 : _c.stop();`,
     `(_c = session.returnProcess) === null || _c === void 0 ? void 0 : _c.stop();
                 if (session.audioProcess && session.audioProcess.pid) {
                     try { process.kill(-session.audioProcess.pid, 'SIGTERM'); } catch (e) { }
                 }`, 'остановка eld-sender');
+
+// 6. Выключение Homebridge: исходный обработчик перебирает Map через for…in — это не перебирает ничего,
+//    сессии (ffmpeg, eld-sender) не останавливались. Перебираем ключи.
+rep(`            for (const session in this.ongoingSessions) {
+                this.stopStream(session);
+            }`,
+    `            for (const session of Array.from(this.ongoingSessions.keys())) {
+                this.stopStream(session);
+            }`, 'остановка сессий при выключении');
 
 fs.writeFileSync(f, s);
 console.log('пропатчено: H.264 профиль/уровень из запроса, -bf 0, maxrate; звук AAC-ELD 480 через eld-sender; отправка с объявленного адреса/порта');

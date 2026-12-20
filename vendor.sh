@@ -7,7 +7,11 @@
 set -e
 cd "${0:A:h}"
 NODE_V=24.24.0; MTX_V=1.22.1; FF_V=8.0.4; NASM_V=2.16.03
-X264_COMMIT=${X264_COMMIT:-stable}
+X264_COMMIT=b35605ace3ddf7c1a5d67a2eb553f034aef41d55   # ветка stable на 2026-12-20
+# официальных .sha256 у ffmpeg и nasm нет — суммы зафиксированы при первой сборке (проверены по https)
+FF_SHA=4ac09a40b68b0d5328c195b264ed92021d821bfc26dfba80c3be25c47aec2e3a
+NASM_SHA=1412a1c760bbd05db026b6c0d1657affd6631cd0a63cddb6f73cc6d4aa616148
+sha_ok() { echo "$2  $1" | shasum -a 256 -c - >/dev/null || { echo "SHA-256 не совпал: $1"; exit 1; }; }
 V=$PWD/vendor; mkdir -p $V/dl $V/src $V/out $V/tools
 J=$(sysctl -n hw.ncpu)
 export MACOSX_DEPLOYMENT_TARGET=12.0
@@ -45,6 +49,7 @@ fi
 if [ ! -x $V/tools/bin/nasm ]; then
   log nasm $NASM_V
   (cd $V/dl && [ -f nasm-$NASM_V.tar.xz ] || curl -fsSLO https://www.nasm.us/pub/nasm/releasebuilds/$NASM_V/nasm-$NASM_V.tar.xz)
+  sha_ok $V/dl/nasm-$NASM_V.tar.xz $NASM_SHA
   rm -rf $V/src/nasm && mkdir -p $V/src/nasm && tar -xJf $V/dl/nasm-$NASM_V.tar.xz -C $V/src/nasm --strip-components 1
   (cd $V/src/nasm && ./configure --prefix=$V/tools >/dev/null && make -j$J >/dev/null && make install >/dev/null)
 fi
@@ -52,8 +57,10 @@ PKGC=$(command -v pkg-config || command -v pkgconf) || { echo "нужен pkg-co
 export PATH="$V/tools/bin:/usr/bin:/bin:/usr/sbin:/sbin"   # без brew: никаких чужих библиотек в сборке
 
 # ---- x264 + ffmpeg по архитектурам
-[ -d $V/src/x264 ] || git clone -q --branch $X264_COMMIT --depth 1 https://code.videolan.org/videolan/x264.git $V/src/x264
+[ -d $V/src/x264 ] || git clone -q --branch stable https://code.videolan.org/videolan/x264.git $V/src/x264
+git -C $V/src/x264 checkout -q $X264_COMMIT
 (cd $V/dl && [ -f ffmpeg-$FF_V.tar.xz ] || curl -fsSLO https://ffmpeg.org/releases/ffmpeg-$FF_V.tar.xz)
+sha_ok $V/dl/ffmpeg-$FF_V.tar.xz $FF_SHA
 for a in arm64 x86_64; do
   [ -x $V/out/ffmpeg-$a ] && continue
   P=$V/build-$a; rm -rf $P; mkdir -p $P/prefix

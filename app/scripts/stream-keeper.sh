@@ -5,14 +5,22 @@
 #   (alwaysAvailable в mediamtx.yml) — «Дом» показывает её, зрители не отключаются;
 # - когда камера включается, поток бесшовно переходит на её захват.
 source "${0:A:h}/common.sh"
-alive keeper && exit 0   # только один сторож
-echo $$ > "$RUN/keeper.pid"
+# Сторож своего моста: run-homebridge.sh передаёт свой pid ($1) — после exec это и есть процесс homebridge.
+HB=$1
+# Только один сторож: старый (от прежнего запуска моста, например при сбросе сопряжения) уступает новому.
+if alive keeper; then
+  old=$(pid_of keeper); kill $old 2>/dev/null
+  for i in {1..20}; do kill -0 $old 2>/dev/null || break; sleep 0.25; done
+fi
+write_pid keeper $$
 
 cleanup() {
+  # zsh: `exit` внутри cleanup снова вызывает глобальную ловушку EXIT — второй раз не выполняем
+  [ -n "$CLEANED" ] && return; CLEANED=1
   trap - INT TERM HUP EXIT
   # mediamtx гасим, только если камера тоже выключена (иначе он нужен её захвату)
   alive capture || stop_pid mediamtx
-  rm -f "$RUN/keeper.pid"
+  clear_pid keeper $$
   echo "$(date '+%F %T') сторож потока: остановлен" >> "$LOG/keeper.log"
   exit 0
 }
@@ -20,12 +28,8 @@ trap cleanup INT TERM HUP EXIT
 
 echo "$(date '+%F %T') сторож потока: запущен" >> "$LOG/keeper.log"
 start_mediamtx
-nobridge=0
-started=$(date +%s)
-while true; do
-  # Homebridge выключили — сторож тоже уходит (через ~10 с). Первые 30 с не проверяем: мост ещё стартует.
-  if alive homebridge || [ $(( $(date +%s) - started )) -lt 30 ]; then nobridge=0; else nobridge=$((nobridge + 1)); fi
-  [ $nobridge -ge 5 ] && break
+# Мост выключили — сторож уходит (проверка раз в 2 с), поднимая mediamtx, если тот упал.
+while kill -0 "$HB" 2>/dev/null; do
   start_mediamtx
   sleep 2
 done

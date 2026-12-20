@@ -31,9 +31,10 @@ func sh(_ cmd: String) -> String {
     env["PATH"] = bin + ":/usr/bin:/bin:/usr/sbin:/sbin"
     p.environment = env
     let out = Pipe(); p.standardOutput = out; p.standardError = out
-    try? p.run(); p.waitUntilExit()
-    return String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
-        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    guard (try? p.run()) != nil else { return "" }
+    let d = out.fileHandleForReading.readDataToEndOfFile()   // сначала читаем, потом ждём (иначе >64 КБ — блокировка)
+    p.waitUntilExit()
+    return String(data: d, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 }
 func q(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
 func count(_ s: String) -> Int { s.split(separator: "\n").count }
@@ -47,13 +48,23 @@ func tail(_ path: String, _ bytes: UInt64 = 65536) -> String {
 }
 
 // ---- Процессы: по pid-файлам в run/ (не по имени — чтобы не задеть чужие homebridge/ffmpeg)
+// В файле «pid время-старта» (пишет write_pid в scripts/common.sh): pid после перезагрузки или падения
+// может достаться чужому процессу — тогда время старта не совпадёт, и файл считается устаревшим.
+func procStart(_ pid: Int32) -> String {
+    sh("ps -o lstart= -p \(pid) | tr -s ' ' | sed 's/^ //;s/ $//'")
+}
+/// pid живого процесса из pid-файла (nil — нет файла, процесс завершился или pid уже чужой)
 func pidOf(_ name: String) -> Int32? {
-    guard let s = try? String(contentsOfFile: runDir + "/\(name).pid", encoding: .utf8),
-          let p = Int32(s.trimmingCharacters(in: .whitespacesAndNewlines)), p > 0 else { return nil }
+    guard let line = (try? String(contentsOfFile: runDir + "/\(name).pid", encoding: .utf8))?
+            .split(separator: "\n").first.map(String.init),
+          let sp = line.firstIndex(of: " "), let p = Int32(line[..<sp]), p > 0, kill(p, 0) == 0,
+          procStart(p) == String(line[line.index(after: sp)...]).trimmingCharacters(in: .whitespaces) else { return nil }
     return p
 }
-func alive(_ name: String) -> Bool { pidOf(name).map { kill($0, 0) == 0 } ?? false }
+func alive(_ name: String) -> Bool { pidOf(name) != nil }
 func signal(_ name: String, _ sig: Int32 = SIGTERM) { if let p = pidOf(name) { kill(p, sig) } }
+/// Подождать (до 10 с), пока процесс завершится — перед повторным запуском того же скрипта
+func waitExit(_ name: String) { for _ in 0..<40 where alive(name) { usleep(250_000) } }
 
 // ---- JSON
 func readJSON(_ path: String) -> [String: Any]? {
@@ -122,7 +133,8 @@ func saveSettings(_ s: Settings) {
 }
 
 func videoDevices() -> [AVCaptureDevice] {
-    var t: [AVCaptureDevice.DeviceType] = [.builtInWideAngleCamera, .deskViewCamera]
+    // «Обзор стола» (deskViewCamera) ffmpeg avfoundation не видит — не предлагаем
+    var t: [AVCaptureDevice.DeviceType] = [.builtInWideAngleCamera]
     if #available(macOS 14.0, *) { t += [.external, .continuityCamera] } else { t.append(.externalUnknown) }
     return AVCaptureDevice.DiscoverySession(deviceTypes: t, mediaType: .video, position: .unspecified).devices
 }
@@ -225,10 +237,13 @@ func buildPlaceholder(_ w: Int, _ h: Int) -> Bool {
 }
 /// Заставка есть и подходит к текущей камере; иначе — сделать (и перезапустить mediamtx: он держит файл в памяти)
 func ensurePlaceholder() {
+    // размер — как у потока камеры (camera.sh всегда отдаёт 1920×1080): одна заставка на любую камеру
     guard var s = loadSettings() else { return }
-    let key = "\(s.width)x\(s.height)"
+    let key = "1920x1080"
     if s.placeholder == key && fm.fileExists(atPath: placeholderMP4) { return }
-    guard buildPlaceholder(s.width, s.height) else { return }
+    guard buildPlaceholder(1920, 1080) else { return }
+    // пока собиралась заставка, пользователь мог сменить камеру — перечитываем и меняем только это поле
+    s = loadSettings() ?? s
     s.placeholder = key; saveSettings(s)
     if alive("mediamtx") {
         signal("mediamtx"); sleep(2)
@@ -237,7 +252,7 @@ func ensurePlaceholder() {
     }
 }
 func startMediamtx() {
-    sh("cd \(q(data)) && nohup \(q(bin + "/mediamtx")) \(q(data + "/mediamtx.yml")) >> \(q(logs + "/mediamtx.log")) 2>&1 & echo $! > \(q(runDir + "/mediamtx.pid"))")
+    sh("source \(q(scripts + "/common.sh")) && start_mediamtx")
 }
 
 // ---- Мост Homebridge: конфиг создаётся при первом запуске (случайные идентификатор, PIN, порт)
@@ -378,12 +393,13 @@ struct Snap {
         if s.capture, let api = loadSettings()?.apiPort,
            let d = sh("curl -s --max-time 1 http://127.0.0.1:\(api)/v3/paths/get/dog").data(using: .utf8),
            let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
-            s.streamReady = (j["ready"] as? Bool) ?? false
+            // online — публикует именно камера (ready/available истинны и на заставке)
+            s.streamReady = (j["online"] as? Bool) ?? false
             s.streamBytes = (j["bytesReceived"] as? Int) ?? 0
         }
         let capLog = tail(logs + "/capture.log")
         if let last = capLog.split(separator: "\n").last(where: { $0.contains("ffmpeg завершился") }) {
-            let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+            let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd HH:mm:ss"
             if let d = f.date(from: String(last.prefix(19))) { s.captureCrashRecent = Date().timeIntervalSince(d) < 30 }
         }
         do {
@@ -607,45 +623,59 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         sh("open -a Console \(q(p))")
     }
 
-    /// Выбрали другую камеру или микрофон: подобрать режим, сохранить, подогнать заставку, перезапустить камеру
+    /// Выбрали другую камеру или микрофон: подобрать режим, сохранить, перезапустить камеру (поток и заставка не меняются)
     func setSource(camera: String, mic: String) {
-        guard let dev = videoDevices().first(where: { $0.localizedName == camera }), var cur = loadSettings() else { return }
+        guard let dev = videoDevices().first(where: { $0.localizedName == camera }), var cur = loadSettings() else {
+            devicesSentKey = ""; apply(snap); return     // камеру отключили — вернуть в окне актуальный выбор
+        }
         let f = bestFormat(dev)
         let old = cur
         cur.camera = camera; cur.mic = mic; cur.width = f.w; cur.height = f.h; cur.pixfmt = f.pix; cur.fps = f.fps
         guard cur != old else { return }
         saveSettings(cur)
         devicesSentKey = ""
-        let wasRunning = snap.camScript
         camClickedAt = Date()
         work.async {
-            ensurePlaceholder()   // размер кадра поменялся — новая заставка
-            if wasRunning {
-                signal("camera"); sleep(3)
-                self.launch("camera.sh")
+            if alive("camera") {
+                // дождаться, пока старый захват действительно завершится, и только потом запускать новый
+                signal("camera")
+                waitExit("camera")
+                self.launch("camera.sh", env: self.micEnv)
             }
             DispatchQueue.main.async { self.apply(self.snap); self.poll() }
         }
     }
 
-    func launch(_ script: String) {
-        sh("nohup /bin/zsh \(q(scripts + "/" + script)) >/dev/null 2>&1 &")
+    func launch(_ script: String, env: String = "") {
+        sh("\(env) nohup /bin/zsh \(q(scripts + "/" + script)) >/dev/null 2>&1 &")
     }
 
     func startBridge() {
+        waitExit("homebridge")   // быстро нажали «выкл» → «вкл»: старый мост ещё закрывается
         ensurePlaceholder()
         prepareBridgeConfig()
         launch("run-homebridge.sh")
     }
     func stopBridgeSync() {
-        signal("homebridge")
-        for _ in 0..<10 where alive("homebridge") { usleep(500_000) }
-        if alive("homebridge") { signal("homebridge", SIGKILL) }
+        guard let hb = pidOf("homebridge") else { try? fm.removeItem(atPath: runDir + "/homebridge.pid"); return }
+        // дети моста — ffmpeg стримов и группы «ffmpeg | eld-sender» (detached): запоминаем до остановки
+        let kids = sh("pgrep -P \(hb)").split(separator: "\n").compactMap { Int32($0) }
+        kill(hb, SIGTERM)
+        // Homebridge сам закрывает сессии; через 5 с он завершается принудительно — ждём до 8 с
+        for _ in 0..<32 where kill(hb, 0) == 0 { usleep(250_000) }
+        if kill(hb, 0) == 0 { kill(hb, SIGKILL); usleep(300_000) }
+        for k in kids where kill(k, 0) == 0 {
+            let g = getpgid(k)
+            if g == k { kill(-g, SIGTERM) }   // своя группа: sh + ffmpeg + eld-sender
+            kill(k, SIGTERM)
+        }
+        try? fm.removeItem(atPath: runDir + "/homebridge.pid")
     }
 
     func toggleBridge() {
         bridgeClickedAt = Date()
-        if snap.bridgePID {
+        // клик во время «Выключается…» — включить обратно (старый мост дождёмся в startBridge)
+        if snap.bridgePID && bridgeWanted {
             bridgeWanted = false
             work.async { self.stopBridgeSync() }
         } else {
@@ -658,6 +688,9 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
 
     /// Доступ к камере и микрофону спрашивает само приложение (окно macOS от имени «Камеры собаки»);
     /// ffmpeg захвата — дочерний процесс, разрешение действует и на него.
+    /// Микрофон запрещён в настройках macOS — камера работает без звука (иначе захват падал бы по кругу)
+    var micEnv: String { AVCaptureDevice.authorizationStatus(for: .audio) == .authorized ? "" : "DOGCAM_MIC=none" }
+
     func withCaptureAccess(_ done: @escaping (Bool) -> Void) {
         let needMic = (loadSettings()?.mic ?? "none") != "none"
         AVCaptureDevice.requestAccess(for: .video) { v in
@@ -668,10 +701,20 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
 
     func toggleCam() {
         camClickedAt = Date()
-        if snap.camScript {
+        // клик во время «Выключается…» — включить обратно (старый захват дождёмся перед запуском)
+        if snap.camScript && camWanted {
             camWanted = false
             work.async { signal("camera") }
         } else {
+            // нет ни одной камеры (Mac mini, Mac Studio без веб-камеры) или выбранную отключили
+            let names = videoDevices().map { $0.localizedName }
+            guard let cur = loadSettings(), names.contains(cur.camera) else {
+                let a = NSAlert()
+                a.messageText = names.isEmpty ? "Камера не найдена" : "Выбранной камеры нет"
+                a.informativeText = names.isEmpty ? "Подключи веб-камеру (или iPhone как камеру Continuity) и нажми ещё раз."
+                                                  : "Выбери камеру в блоке «Что стримить»."
+                a.runModal(); devicesSentKey = ""; apply(snap); return
+            }
             camWanted = true
             withCaptureAccess { ok in
                 guard ok else {
@@ -687,7 +730,8 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
                 }
                 self.camClickedAt = Date()
                 // запускаем сами, без Терминала: фоновый процесс, разрешение на камеру — у приложения
-                work.async { ensurePlaceholder(); self.launch("camera.sh") }
+                let env = self.micEnv
+                work.async { waitExit("camera"); ensurePlaceholder(); self.launch("camera.sh", env: env) }
             }
         }
         apply(snap); poll()

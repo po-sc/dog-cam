@@ -8,7 +8,7 @@ cd "${0:A:h}/.."
 ROOT=$PWD
 V=$ROOT/vendor/out
 for f in node ffmpeg mediamtx; do [ -x $V/$f ] || { echo "нет vendor/out/$f — сначала ./vendor.sh"; exit 1; }; done
-VERSION=$(git describe --tags --always 2>/dev/null || echo dev)
+VERSION=$(git rev-list --count HEAD 2>/dev/null || echo 1)   # CFBundleVersion — числом
 SHORT=2.0
 MIN=13.5            # node 24 требует macOS 13.5+
 NAME="Камера собаки"
@@ -30,7 +30,7 @@ cat > $B/icon.swift <<'S'
 import Cocoa
 let s = Int(CommandLine.arguments[2])!
 let img = NSImage(size: NSSize(width: s, height: s)); img.lockFocus()
-NSColor(calibratedRed: 0.42, green: 0.70, blue: 1.0, alpha: 1).setFill()   // голубая — версия для раздачи (локальная dev — жёлтая)
+NSColor(calibratedRed: 0.42, green: 0.70, blue: 1.0, alpha: 1).setFill()
 NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: s, height: s), xRadius: CGFloat(s)/4.5, yRadius: CGFloat(s)/4.5).fill()
 let t = NSAttributedString(string: "🐶", attributes: [.font: NSFont.systemFont(ofSize: CGFloat(s)*0.7)])
 let sz = t.size(); t.draw(at: NSPoint(x: (CGFloat(s)-sz.width)/2, y: (CGFloat(s)-sz.height)/2))
