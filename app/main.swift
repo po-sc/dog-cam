@@ -98,9 +98,12 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     var lastBytes = 0, lastBytesAt = Date(), kbps = 0, bytesGrowing = false
     var resetting = false
     var qrSentFor = ""
+    var snapData: String?          // превью кадра для плитки камеры (data URL)
+    var snapAt = Date.distantPast
+    var snapping = false
 
     func applicationDidFinishLaunching(_ n: Notification) {
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 540),
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 600),
                           styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.title = "Камера собаки"
         window.titlebarAppearsTransparent = true
@@ -160,52 +163,52 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         if resetting {
             b["mode"] = "starting"; b["title"] = "Сброс сопряжения"; b["detail"] = "Новый идентификатор моста и новый QR, 5–10 секунд."
         } else if s.bridgePID && !bridgeWanted {
-            b["mode"] = "stopping"; b["title"] = "Выключается"; b["detail"] = ""
+            b["mode"] = "stopping"; b["title"] = "Выключается…"; b["detail"] = ""
         } else if s.bridgePID && s.bridgeListening && s.localNetDenied {
             b["mode"] = "error"; b["title"] = "Нет доступа к сети"
             b["detail"] = "Системные настройки → Конфиденциальность → Локальная сеть → «Камера собаки», затем перезапустить."
         } else if s.bridgePID && s.bridgeListening {
-            b["mode"] = "on"; b["title"] = "Работает"
+            b["mode"] = "on"; b["title"] = "Вкл."
             b["detail"] = s.homeConnections > 0 ? "«Дом» подключён — камера видна в приложении «Дом»." : "Мост поднят, ждёт подключения из «Дома»."
         } else if bridgeWanted && sinceBridge < 20 {
-            b["mode"] = "starting"; b["title"] = "Запускается"; b["detail"] = "Обычно 3–5 секунд."; b["on"] = true
+            b["mode"] = "starting"; b["title"] = "Запускается…"; b["detail"] = "Homebridge запускается, обычно 3–5 секунд."; b["on"] = true
         } else if bridgeWanted {
             b["mode"] = "error"; b["title"] = s.bridgePID ? "Завис" : "Не запустился"
             b["detail"] = s.bridgePortBusy ? "Порт \(port) занят другой программой. Закрой её и нажми ещё раз." : "Открой «Лог Homebridge» — там причина."
         } else if s.bridgePID {
             b["mode"] = "stopping"; b["title"] = "Выключается"; b["detail"] = ""
         } else {
-            b["mode"] = "off"; b["title"] = "Выключен"; b["detail"] = "Камера в «Доме» недоступна. Нажми, чтобы включить."
+            b["mode"] = "off"; b["title"] = "Выкл."; b["detail"] = "Homebridge выключен — в «Доме» камера «Нет ответа». Нажми плитку, чтобы включить."
         }
 
         let streaming = s.streamReady && bytesGrowing
         var c: [String: Any] = ["on": s.camScript, "kbps": s.camScript ? kbps : 0]
         if s.camScript && !camWanted {
-            c["mode"] = "stopping"; c["title"] = "Выключается"; c["detail"] = ""
+            c["mode"] = "stopping"; c["title"] = "Выключается…"; c["detail"] = ""
         } else if s.camScript && s.capture && streaming && !s.captureCrashRecent {
-            c["mode"] = "on"; c["title"] = "Видео и звук идут"; c["detail"] = "Огонёк камеры горит. На диск ничего не пишется — только стрим."
+            c["mode"] = "on"; c["title"] = "Вкл."; c["detail"] = "Огонёк камеры горит. На диск ничего не пишется — только стрим."
         } else if s.camScript && sinceCam < 15 {
-            c["mode"] = "starting"; c["title"] = "Запускается"; c["detail"] = s.capture ? "Камера включается, жду первые кадры." : "Включаю камеру и микрофон."
+            c["mode"] = "starting"; c["title"] = "Запускается…"; c["detail"] = s.capture ? "Камера включается, жду первые кадры." : "Включаю камеру и микрофон."
         } else if s.camScript && s.capture && !s.captureCrashRecent {
             c["mode"] = "error"; c["title"] = s.streamReady ? "Видео встало — перезапускаю" : "Нет картинки"
             c["detail"] = s.streamReady ? "Сторож сам перезапустит захват." : "Проверь доступ: Конфиденциальность → Камера и Микрофон → «Камера собаки»."
         } else if s.camScript {
             c["mode"] = "error"; c["title"] = "Ошибка захвата"; c["detail"] = "Камера занята другой программой. Открой «Лог камеры»."
         } else if camWanted && sinceCam <= 10 {
-            c["mode"] = "starting"; c["title"] = "Запускается"; c["detail"] = "Включаю камеру и микрофон."; c["on"] = true
+            c["mode"] = "starting"; c["title"] = "Запускается…"; c["detail"] = "Включаю камеру и микрофон."; c["on"] = true
         } else if camWanted {
             c["mode"] = "error"; c["title"] = "Остановилась"; c["detail"] = "Открой «Лог камеры». Можно нажать ещё раз."
         } else if s.capture {
             c["mode"] = "stopping"; c["title"] = "Выключается"; c["detail"] = ""
         } else {
-            c["mode"] = "off"; c["title"] = "Выключена"; c["detail"] = "Огонёк камеры не горит. Нажми, чтобы включить."
+            c["mode"] = "off"; c["title"] = "Выкл."; c["detail"] = "Камера выключена. Нажми плитку, чтобы включить."
         }
 
         let bridgeOK = (b["mode"] as? String) == "on", camOK = (c["mode"] as? String) == "on"
         var hint: [String: String]
         if bridgeOK && camOK {
             hint = s.streams > 0 ? ["tag": "Эфир", "level": "ok", "text": "Сейчас смотрят: \(s.streams)."]
-                : (s.homeConnections > 0 ? ["tag": "Готово", "level": "ok", "text": "Открой камеру «Собака» в приложении «Дом». Звук включается значком динамика."]
+                : (s.homeConnections > 0 ? ["tag": "Готово", "level": "ok", "text": "Готово. «Собака» в «Доме»; звук — ползунок справа вверху."]
                    : ["tag": "Готово", "level": "warn", "text": "Подключений нет — вне дома смотреть не получится без HomePod / Apple TV в этой сети."])
         } else if bridgeOK { hint = ["tag": "Внимание", "level": "warn", "text": "Камера выключена — в «Доме» будет чёрный экран."] }
         else if camOK { hint = ["tag": "Внимание", "level": "warn", "text": "Камера работает, но Homebridge выключен — в «Доме» не посмотреть."] }
@@ -216,6 +219,22 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
                                     "pin": pin(), "hint": hint]
         let qrKey = (try? FileManager.default.attributesOfItem(atPath: dir + "/QR для Дома.png")[.modificationDate] as? Date)?.description ?? ""
         if qrKey != qrSentFor, let q = qrDataURL() { state["qr"] = q; qrSentFor = qrKey }
+        // превью для плитки камеры: кадр из локального потока раз в 4 с (только пока камера работает)
+        if (c["mode"] as? String) == "on" {
+            if let sd = snapData { state["snap"] = sd; snapData = nil }
+            if !snapping && Date().timeIntervalSince(snapAt) > 4 {
+                snapping = true; snapAt = Date()
+                let out = NSTemporaryDirectory() + "dogcam-snap.jpg"
+                DispatchQueue.global().async {
+                    sh("/opt/homebrew/bin/ffmpeg -hide_banner -loglevel error -rtsp_transport tcp -i rtsp://127.0.0.1:8554/dog -frames:v 1 -vf scale=640:-2 -q:v 6 -y \(q(out))")
+                    let d = try? Data(contentsOf: URL(fileURLWithPath: out))
+                    DispatchQueue.main.async {
+                        if let d { self.snapData = "data:image/jpeg;base64," + d.base64EncodedString() }
+                        self.snapping = false
+                    }
+                }
+            }
+        }
         if let d = try? JSONSerialization.data(withJSONObject: state), let js = String(data: d, encoding: .utf8) {
             web.evaluateJavaScript("update(\(js))", completionHandler: nil)
         }

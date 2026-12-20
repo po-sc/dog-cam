@@ -10,7 +10,7 @@
               звук: ffmpeg PCM → eld-sender (Swift, AAC-ELD 480, RFC 3640) → SRTP
 ```
 
-- `app/` — приложение «Камера собаки» (AppKit + WKWebView, интерфейс `ui.html` в стиле «Монолит»): две независимые кнопки Homebridge / Камера, индикаторы, QR, сброс сопряжения. Сборка: `app/build.sh` → `~/Applications/Камера собаки.app`.
+- `app/` — приложение «Камера собаки» (AppKit + WKWebView, интерфейс `ui.html` в стилистике приложения «Дом»): плитки Homebridge / Камера с лампочками статуса, живое превью камеры, QR, сброс сопряжения. Сборка: `app/build.sh` → `~/Applications/Камера собаки.app`.
 - `patch-homekit.js` — патч плагина (запускать после каждого `npm i`): профиль/уровень H.264 из запроса iPhone, `-bf 0`, ретранслятор (RTP уходит с объявленного адреса/порта — иначе Apple его выбрасывает), звук через `eld-sender`.
 - `eld-sender/` — AAC-ELD с кадром 480 (ffmpeg `aac_at` даёт 512), упаковка RFC 3640 (без AU-заголовка «Дом» звук не играет). Сборка: `cd eld-sender && swiftc -O main.swift -o eld-sender`.
 - `reset-pairing.sh` — новый идентификатор моста и новый QR («You may need to reset the accessory»).
