@@ -5,6 +5,7 @@
 ни настройки. Нажал две плитки, отсканировал QR — смотришь.
 
 <p align="center"><img src="docs/screenshot.png" width="540" alt="Окно приложения «Камера собаки»"></p>
+<p align="center"><sub>Код и QR на снимке — для примера: QR ведёт на этот репозиторий. Настоящие у каждого свои — их создаёт приложение при первом запуске.</sub></p>
 
 **[⬇︎ Скачать DogCam-2.0.dmg](https://github.com/po-sc/dog-cam/releases/latest)** · macOS 13.5+ · Apple Silicon и Intel
 
