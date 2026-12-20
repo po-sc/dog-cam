@@ -85,6 +85,12 @@ struct Snap {
 }
 
 
+/// Прозрачная полоса сверху окна: за неё окно перетаскивается (WebView сам этого не даёт)
+final class DragStrip: NSView {
+    override var mouseDownCanMoveWindow: Bool { true }
+    override func mouseDown(with e: NSEvent) { window?.performDrag(with: e) }
+}
+
 final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
     var window: NSWindow!
     var web: WKWebView!
@@ -117,7 +123,14 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         web.autoresizingMask = [.width, .height]
         web.setValue(false, forKey: "drawsBackground")
         web.navigationDelegate = self
-        window.contentView = web
+        let root = NSView(frame: window.contentView!.bounds)
+        root.autoresizingMask = [.width, .height]
+        root.addSubview(web)
+        // полоса над заголовком (правее кнопок окна и боковой панели — там только надпись)
+        let strip = DragStrip(frame: NSRect(x: 220, y: root.bounds.height - 44, width: root.bounds.width - 220, height: 44))
+        strip.autoresizingMask = [.width, .minYMargin]
+        root.addSubview(strip)
+        window.contentView = root
         if let url = Bundle.main.url(forResource: "ui", withExtension: "html") {
             web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
         }
@@ -208,7 +221,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         var hint: [String: String]
         if bridgeOK && camOK {
             hint = s.streams > 0 ? ["tag": "Эфир", "level": "ok", "text": "Сейчас смотрят: \(s.streams)."]
-                : (s.homeConnections > 0 ? ["tag": "Готово", "level": "ok", "text": "Готово. «Собака» в «Доме»; звук — ползунок справа вверху."]
+                : (s.homeConnections > 0 ? ["tag": "Готово", "level": "ok", "text": "Готово. В «Доме» звук включается ползунком справа вверху — потяни его."]
                    : ["tag": "Готово", "level": "warn", "text": "Подключений нет — вне дома смотреть не получится без HomePod / Apple TV в этой сети."])
         } else if bridgeOK { hint = ["tag": "Внимание", "level": "warn", "text": "Камера выключена — в «Доме» будет чёрный экран."] }
         else if camOK { hint = ["tag": "Внимание", "level": "warn", "text": "Камера работает, но Homebridge выключен — в «Доме» не посмотреть."] }
@@ -247,6 +260,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         case "reset": resetPairing()
         case "bridgeLog": sh("open -a Console \(q(dir + "/homebridge.log"))")
         case "camLog": sh("open -a Console \(q(dir + "/capture.log"))")
+        case "openHome": sh("open -b com.apple.Home")
         default: break
         }
     }
