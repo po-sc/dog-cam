@@ -1,26 +1,9 @@
-# зависимости и сборка
-node_modules/
+# сборка: сторонние бинарники и результат
+vendor/
+dist/
 app/build/
 eld-sender/eld-sender
+node_modules/
 # логи и временное
 *.log
 *.log.tmp
-test-stream.mkv
-test-stream.sdp
-auto.crt
-auto.key
-records/
-# данные сопряжения HomeKit (ключи!) и резервные копии
-hb/persist/
-hb/accessories/
-hb/reset-backups/
-hb/*.bak*
-hb/config.json.bak*
-# генерируется заново при сбросе сопряжения
-QR для Дома.png
-# выбор камеры/микрофона на этом Маке
-settings.json
-placeholder/placeholder.tmp.mp4
-# сборка распространяемой версии
-vendor/
-dist/

@@ -5,6 +5,8 @@ Apple TV. Только живой стрим, на диск ничего не п
 
 ## Для пользователей: установка
 
+Скачать: **[Releases → `Камера-собаки-2.0.dmg`](https://github.com/po-sc/dog-cam/releases/latest)**.
+
 Нужно: Mac с macOS 13.5 или новее (Apple Silicon или Intel), iPhone с «Домом» в той же Wi-Fi-сети.
 
 1. Открой `Камера-собаки-2.0.dmg` и перетащи «Камера собаки» в «Программы».
@@ -91,14 +93,8 @@ app/build.sh       # приложение → dist/Камера собаки.app
 можно задать `SIGN_ID=…`. Для раздачи без предупреждений Gatekeeper нужен Developer ID + нотаризация
 (`xcrun notarytool submit dist/*.dmg --wait`, затем `xcrun stapler staple`).
 
-Проверка стрима без iPhone (3 типичных запроса, порт источника, звук): `test-stream.js` — см. комментарий в файле.
-Сквозная проверка звука без ушей: `audioTestTone: true` в `hb/config.json` → «Дом» на Маке играет тон 1 кГц,
+Проверка стрима без iPhone (3 типичных запроса, порт источника, звук): `test-stream.js` — запускается node из установленного приложения при включённых мосте и камере, см. комментарий в файле.
+Сквозная проверка звука без ушей: `audioTestTone: true` в `~/Library/Application Support/DogCam/hb/config.json` → «Дом» на Маке играет тон 1 кГц,
 микрофон меряет полосу 1 кГц (`bandpass=f=1000,volumedetect`): есть звук ≈ −34 дБ, нет ≈ −80.
 
 Лицензии сторонних компонентов и GPL ffmpeg — [THIRD_PARTY.md](THIRD_PARTY.md).
-
-### Старая установка разработчика
-
-Файлы в корне (`run-homebridge.sh`, `stream-keeper.sh`, `reset-pairing.sh`, `Камера собаки.command`, `mediamtx.yml`,
-`hb/`) — прежний вариант, работающий из этой папки с brew (`brew install node@24 mediamtx ffmpeg qrencode`,
-`npm i && node patch-homekit.js`). Новое приложение их не использует.

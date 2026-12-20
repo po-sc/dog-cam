@@ -2,21 +2,28 @@
 // второй ffmpeg принимает по SDP с теми же ключами, затем ffprobe сверяет поток с запросом:
 // профиль/уровень H.264, размер не больше запрошенного, без B-кадров, 1 слайс на кадр, звук идёт,
 // и пакеты уходят с ОБЪЯВЛЕННОГО порта (Apple иначе их выбрасывает). Декодирование звука Apple — см. eld-sender.
-// Запуск (камера должна работать):  /opt/homebrew/opt/node@24/bin/node test-stream.js [секунд]
+// Запуск (мост и камера в приложении включены; ffprobe — любой, например из brew, только для проверки):
+//   "/Applications/Камера собаки.app/Contents/Resources/bin/node" test-stream.js [секунд]
+// DOGCAM_RES — другой путь к Contents/Resources (например dist/Камера собаки.app/Contents/Resources).
 const fs = require('fs');
 const crypto = require('crypto');
 const cp = require('child_process');
 
+const path = require('path');
+const os = require('os');
+const RES = process.env.DOGCAM_RES || '/Applications/Камера собаки.app/Contents/Resources';
+const DATA = path.join(os.homedir(), 'Library/Application Support/DogCam');
+const TMP = os.tmpdir();
 const realSpawn = cp.spawn;
 const dgram = require('dgram');
-const hap = require('@homebridge/hap-nodejs');
-const { StreamingDelegate } = require('homebridge-camera-ffmpeg/dist/streamingDelegate');
+const hap = require(path.join(RES, 'node_modules/@homebridge/hap-nodejs'));
+const { StreamingDelegate } = require(path.join(RES, 'node_modules/homebridge-camera-ffmpeg/dist/streamingDelegate'));
 
 const SECONDS = Number(process.argv[2] || 8);
-const cfg = JSON.parse(fs.readFileSync(__dirname + '/hb/config.json', 'utf8')).platforms[0];
+const cfg = JSON.parse(fs.readFileSync(DATA + '/hb/config.json', 'utf8')).platforms[0];
 const cam = cfg.cameras[0];
 cam.videoConfig.debug = false;
-const out = __dirname + '/test-stream.mkv';
+const out = TMP + '/dogcam-test-stream.mkv';
 
 // типичные запросы iPhone: profile 0/1/2 = baseline/main/high, level 0/1/2 = 3.1/3.2/4.0
 const ALL_CASES = [
@@ -58,10 +65,10 @@ function runCase(c) {
       `a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:${Buffer.concat([vk, vs]).toString('base64')}`,
       '',
     ].join('\r\n');
-    fs.writeFileSync(__dirname + '/test-stream.sdp', sdp);
+    fs.writeFileSync(TMP + '/dogcam-test-stream.sdp', sdp);
     try { fs.unlinkSync(out); } catch {}
-    const rx = realSpawn('/opt/homebrew/bin/ffmpeg', ['-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file,udp,rtp,crypto',
-      '-i', __dirname + '/test-stream.sdp', '-t', String(SECONDS), '-c', 'copy', '-y', out]);
+    const rx = realSpawn(RES + '/bin/ffmpeg', ['-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file,udp,rtp,crypto',
+      '-i', TMP + '/dogcam-test-stream.sdp', '-t', String(SECONDS), '-c', 'copy', '-y', out]);
     let rxErr = ''; rx.stderr.on('data', (b) => { rxErr += b; });
     let firstData = null;
     const watch = setInterval(() => { try { if (!firstData && fs.statSync(out).size > 0) firstData = ts(); } catch {} }, 100);
@@ -80,7 +87,7 @@ function runCase(c) {
       clearInterval(watch);
       d.handleStreamRequest({ sessionID: sid, type: 'stop' }, () => {});
       setTimeout(() => {
-        const probe = (args) => cp.spawnSync('/opt/homebrew/bin/ffprobe', ['-v', 'error', ...args, out], { encoding: 'utf8' }).stdout.trim();
+        const probe = (args) => cp.spawnSync('ffprobe', ['-v', 'error', ...args, out], { encoding: 'utf8' }).stdout.trim();
         const v = probe(['-select_streams', 'v', '-show_entries', 'stream=profile,level,width,height,has_b_frames,avg_frame_rate', '-of', 'json']);
         const a = probe(['-select_streams', 'a', '-show_entries', 'stream=codec_name,profile,sample_rate,channels', '-of', 'json']);
         const pk = probe(['-select_streams', 'v', '-count_packets', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0']);
@@ -115,7 +122,7 @@ function runCase(c) {
 (async () => {
   let all = true;
   for (const c of CASES) all = (await runCase(c)) && all;
-  if (!process.env.KEEP) try { fs.unlinkSync(out); fs.unlinkSync(__dirname + '/test-stream.sdp'); } catch {}
+  if (!process.env.KEEP) try { fs.unlinkSync(out); fs.unlinkSync(TMP + '/dogcam-test-stream.sdp'); } catch {}
   console.log(all ? '\nВСЁ ОК' : '\nЕСТЬ ПРОВАЛЫ');
   process.exit(all ? 0 : 1);
 })();
