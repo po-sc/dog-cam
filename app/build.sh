@@ -12,6 +12,7 @@ VERSION=$(git describe --tags --always 2>/dev/null || echo dev)
 SHORT=2.0
 MIN=13.5            # node 24 требует macOS 13.5+
 NAME="Камера собаки"
+mkdir -p $ROOT/dist && touch $ROOT/dist/.metadata_never_index   # Spotlight не показывает сборочную копию — только установленную
 B=$ROOT/dist/build; rm -rf $B; mkdir -p $B/icon.iconset
 APP="$ROOT/dist/$NAME.app"
 
