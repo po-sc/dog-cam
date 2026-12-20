@@ -1,31 +1,104 @@
-# DOG·CAM — камера MacBook в Apple Home
+# DOG·CAM — камера Мака в Apple Home
 
-Камера и микрофон MacBook как HomeKit-камера: смотреть за собакой из приложения «Дом». Только живой стрим, ничего не пишется на диск.
+Камера и микрофон Мака как HomeKit-камера: смотреть за собакой (или комнатой) из приложения «Дом» на iPhone, iPad,
+Apple TV. Только живой стрим, на диск ничего не пишется. Одно приложение — без Homebrew, Терминала и настройки.
+
+## Для пользователей: установка
+
+Нужно: Mac с macOS 13.5 или новее (Apple Silicon или Intel), iPhone с «Домом» в той же Wi-Fi-сети.
+
+1. Открой `Камера-собаки-2.0.dmg` и перетащи «Камера собаки» в «Программы».
+2. Открой приложение из «Программ». macOS скажет, что не может проверить разработчика (приложение не нотарифицировано
+   Apple) — нажми «Готово». Затем **Системные настройки → Конфиденциальность и безопасность** → внизу
+   «Камера собаки» заблокировано → **«Всё равно открыть»** → пароль. Это один раз.
+   (На macOS 14 и старше можно проще: правый клик по приложению → «Открыть» → «Открыть».)
+3. В окне нажми плитку **Homebridge**. macOS спросит про доступ к **локальной сети** — «Разрешить».
+4. Нажми плитку **Камера**. macOS спросит про **камеру** и **микрофон** — «Разрешить».
+5. На iPhone: «Дом» → **+** → **Добавить аксессуар** → наведи камеру на QR-код в окне приложения
+   (или «Другие параметры» → «Камера собаки» → код из окна). На вопрос о несертифицированном аксессуаре —
+   «Добавить всё равно».
+6. В «Доме» появится камера «Собака». Звук — ползунок справа вверху в окне камеры.
+
+Важно:
+- Пока мост включён, Мак не засыпает (экран гаснуть может). Крышку ноутбука не закрывать.
+- Homebridge и камера работают и после закрытия окна. Выключаются **только** плитками в приложении — сам приложение
+  ничего не запускает при входе в систему.
+- Камера выключена, а мост включён — в «Доме» заставка «Камера выключена» вместо ошибки.
+- Смотреть вне дома можно, если дома есть HomePod или Apple TV (центр домашней автоматизации).
+- «Сбросить сопряжение…» — если «Дом» пишет «Возможно, нужно сбросить аксессуар»: новый мост и новый QR.
+- Все данные: `~/Library/Application Support/DogCam` (конфиг моста, ключи сопряжения, выбор камеры, логи).
+  Удалить папку — начать с нуля (старую камеру в «Доме» тогда удалить).
+
+Если не работает:
+- «Нет доступа к сети» — Системные настройки → Конфиденциальность → Локальная сеть → «Камера собаки» включить,
+  затем выключить и включить Homebridge.
+- «Нет картинки» — Конфиденциальность → Камера (и Микрофон) → «Камера собаки».
+- Кнопки «Лог Homebridge» / «Лог камеры» открывают логи в «Консоли».
 
 ## Как устроено
 
 ```
-[Камера]      Камера собаки.command → ffmpeg avfoundation (1760×1328, h264_videotoolbox) → mediamtx rtsp://127.0.0.1:8554/dog
-[Homebridge]  run-homebridge.sh → Homebridge 2.5 + homebridge-camera-ffmpeg 3.1.4 (+ patch-homekit.js) → «Дом»
-              звук: ffmpeg PCM → eld-sender (Swift, AAC-ELD 480, RFC 3640) → SRTP
+[Камера]      scripts/camera.sh → ffmpeg avfoundation (h264_videotoolbox + AAC) → mediamtx rtsp://127.0.0.1:<порт>/dog
+[Homebridge]  scripts/run-homebridge.sh → node + Homebridge 2.5 + homebridge-camera-ffmpeg 3.1.4 (+ patch-homekit.js) → «Дом»
+              видео: ffmpeg libx264 (1 слайс на кадр) → SRTP → ретранслятор плагина (с объявленного порта)
+              звук:  ffmpeg PCM 16 кГц → eld-sender (Swift, AAC-ELD кадр 480, RFC 3640) → SRTP
+[Заставка]    scripts/stream-keeper.sh держит mediamtx; камера выключена → mediamtx крутит placeholder.mp4 (alwaysAvailable)
 ```
 
-- `app/` — приложение «Камера собаки» (AppKit + WKWebView, интерфейс `ui.html` в стилистике приложения «Дом»): плитки Homebridge / Камера с лампочками статуса, выбор «Что стримить» (камера и микрофон из подключённых; режим камеры подбирается сам — самый широкий кадр до 1920×1440, частота из поддерживаемых), QR (увеличивается по нажатию), сброс сопряжения. Выбор хранится в `settings.json`, его читает `Камера собаки.command`. Сборка: `app/build.sh` → `~/Applications/Камера собаки.app`.
-- `patch-homekit.js` — патч плагина (запускать после каждого `npm i`): профиль/уровень H.264 из запроса iPhone, `-bf 0`, ретранслятор (RTP уходит с объявленного адреса/порта — иначе Apple его выбрасывает), звук через `eld-sender`.
-- `eld-sender/` — AAC-ELD с кадром 480 (ffmpeg `aac_at` даёт 512), упаковка RFC 3640 (без AU-заголовка «Дом» звук не играет). Сборка: `cd eld-sender && swiftc -O main.swift -o eld-sender`.
-- `reset-pairing.sh` — новый идентификатор моста и новый QR («You may need to reset the accessory»).
-- `stream-keeper.sh` — запускается вместе с Homebridge и держит mediamtx. Когда камера выключена, mediamtx сам крутит заставку `placeholder/placeholder.mp4` («Камера выключена», `alwaysAvailable`), и «Дом» показывает её без обрыва; при включении камеры поток бесшовно переходит обратно. Заставка рисуется `placeholder/make.swift`.
-- `test-stream.js` — проверка стрима без iPhone (3 типичных запроса, порт источника, звук).
+Внутри `Камера собаки.app/Contents/Resources`:
 
-## Установка
+| Путь | Что |
+|---|---|
+| `bin/node`, `bin/ffmpeg`, `bin/mediamtx` | universal (arm64 + x86_64): node и mediamtx — официальные релизы, ffmpeg — своя статическая сборка (`vendor.sh`) |
+| `node_modules/` | homebridge + homebridge-camera-ffmpeg, уже пропатченный `patch-homekit.js`; без `@matter` (Matter не используется) |
+| `eld-sender/eld-sender` | AAC-ELD для HomeKit (universal) |
+| `scripts/` | `common.sh` (пути, pid-файлы), `run-homebridge.sh`, `stream-keeper.sh`, `camera.sh` |
+| `placeholder/placeholder.png`, `ui.html`, `licenses/` | заставка, интерфейс, лицензии |
+
+В `~/Library/Application Support/DogCam` (создаётся при первом запуске):
+
+| Файл | Что |
+|---|---|
+| `hb/config.json` | мост: имя «Камера собаки», **случайные** username (MAC), PIN, порт; камера «Собака». Перед каждым запуском приложение обновляет путь к ffmpeg, порт потока и `bridge.bind` |
+| `hb/persist/` | ключи сопряжения с «Домом» (секрет!) |
+| `settings.json` | выбранные камера/микрофон и режим, порты mediamtx (случайные свободные: RTSP 18554–18999, API 19997–19999) |
+| `mediamtx.yml`, `placeholder.mp4` | генерируются приложением (заставка — под размер кадра камеры) |
+| `logs/` | `homebridge.log`, `capture.log`, `mediamtx.log`, `keeper.log` |
+| `run/*.pid` | pid процессов: приложение и скрипты находят «свои» процессы по ним, а не по имени — чужие homebridge/ffmpeg не трогаются |
+
+Решения, которые нельзя терять (подробно — в истории коммитов и в вики):
+- Apple принимает RTP только с адреса/порта из ответа SetupEndpoints → в плагине ретранслятор.
+- libx264: `-x264-params sliced-threads=0` (иначе «Too many slices»), профиль/уровень строго из запроса iPhone, `-bf 0`.
+- Звук: AAC-ELD кадр 480 через `eld-sender` с AU-заголовком RFC 3640 (ffmpeg `aac_at` даёт 512 — «Дом» молчит).
+- `bridge.bind` — интерфейс маршрута по умолчанию (`route get default`); если это VPN (utun, ZeroTier) — первый `en*`.
+  Иначе мост может объявиться на VPN-адресе, и «Дом» не достучится.
+- Разрешения «Камера», «Микрофон», «Локальная сеть» — у приложения; ffmpeg и node запускаются его дочерними процессами.
+  Стабильная подпись (Apple Development / Developer ID) — чтобы TCC не сбрасывался при обновлении.
+- Путь к ffmpeg внутри приложения содержит пробел («Камера собаки.app») — в shell-командах плагина он в кавычках.
+- QR генерируется в Swift (CoreImage `CIQRCodeGenerator`) из `X-HM://` — тот же алгоритм, что `setupURI()` в HAP-NodeJS.
+- Без LaunchAgent: Homebridge запускается и выключается только кнопками.
+
+## Сборка
+
+Нужны Xcode Command Line Tools и `pkg-config` (только для сборки ffmpeg). Homebrew для запуска не нужен.
 
 ```bash
-brew install node@24 mediamtx ffmpeg qrencode
-npm i && node patch-homekit.js
-(cd eld-sender && swiftc -O main.swift -o eld-sender)
-app/build.sh
+./vendor.sh        # один раз: node, mediamtx (с проверкой SHA-256), nasm, x264 + ffmpeg → vendor/out (~5 мин)
+app/build.sh       # приложение → dist/Камера собаки.app и dist/Камера-собаки-2.0.dmg
 ```
 
-В `hb/config.json`: `bridge.bind: ["en0"]` (не слушать VPN-интерфейсы вроде ZeroTier), `encoderOptions` с `sliced-threads=0` (1 слайс на кадр), `audioFilter` (+20 дБ — микрофон MacBook тихий).
+Подпись: `Developer ID Application` (если есть — с hardened runtime) → `Apple Development` → ad-hoc;
+можно задать `SIGN_ID=…`. Для раздачи без предупреждений Gatekeeper нужен Developer ID + нотаризация
+(`xcrun notarytool submit dist/*.dmg --wait`, затем `xcrun stapler staple`).
 
-Отладка приёмника Apple: `/usr/bin/log show --last 1m --predicate 'process == "avconferenced"'` (`videoRxFrameRate`, `IPPort mismatch`, `Too many slices`).
+Проверка стрима без iPhone (3 типичных запроса, порт источника, звук): `test-stream.js` — см. комментарий в файле.
+Сквозная проверка звука без ушей: `audioTestTone: true` в `hb/config.json` → «Дом» на Маке играет тон 1 кГц,
+микрофон меряет полосу 1 кГц (`bandpass=f=1000,volumedetect`): есть звук ≈ −34 дБ, нет ≈ −80.
+
+Лицензии сторонних компонентов и GPL ffmpeg — [THIRD_PARTY.md](THIRD_PARTY.md).
+
+### Старая установка разработчика
+
+Файлы в корне (`run-homebridge.sh`, `stream-keeper.sh`, `reset-pairing.sh`, `Камера собаки.command`, `mediamtx.yml`,
+`hb/`) — прежний вариант, работающий из этой папки с brew (`brew install node@24 mediamtx ffmpeg qrencode`,
+`npm i && node patch-homekit.js`). Новое приложение их не использует.

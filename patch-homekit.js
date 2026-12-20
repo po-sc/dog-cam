@@ -110,7 +110,8 @@ rep(`            activeSession.mainProcess = new ffmpeg_1.FfmpegProcess(this.cam
                 const eld = require('path').join(__dirname, '../../../eld-sender/eld-sender');
                 // audioTestTone: вместо микрофона тон 1 кГц — для сквозной проверки звука через «Дом»
                 const pcmSrc = this.videoConfig.audioTestTone ? '-re -f lavfi -i sine=frequency=1000:sample_rate=16000' : this.videoConfig.source;
-                const pcm = this.videoProcessor + ' -hide_banner -loglevel error ' + pcmSrc + ' -vn -sn -dn -ac 1 -ar 16000' +
+                // путь к ffmpeg — в кавычках: внутри приложения в нём пробел («Камера собаки.app»)
+                const pcm = JSON.stringify(this.videoProcessor) + ' -hide_banner -loglevel error ' + pcmSrc + ' -vn -sn -dn -ac 1 -ar 16000' +
                     ' -af ' + (this.videoConfig.audioFilter || 'highpass=f=80,volume=20dB,alimiter=limit=0.9:level=disabled') + ' -f s16le -';
                 const cmd = pcm + ' | ' + JSON.stringify(eld) + ' 127.0.0.1 ' + sessionInfo.audioRelayPort + ' ' + sessionInfo.audioSSRC + ' ' +
                     request.audio.pt + ' ' + sessionInfo.audioSRTP.toString('base64') + ' ' + (request.audio.packet_time || 30) + ' ' + request.audio.max_bit_rate + ' ' + (this.videoConfig.audioRtpMode || 'au');

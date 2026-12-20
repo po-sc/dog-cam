@@ -21,3 +21,6 @@ QR для Дома.png
 # выбор камеры/микрофона на этом Маке
 settings.json
 placeholder/placeholder.tmp.mp4
+# сборка распространяемой версии
+vendor/
+dist/

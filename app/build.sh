@@ -1,11 +1,30 @@
 #!/bin/zsh
-# Сборка «Камера собаки.app» → ~/Applications (без Xcode: swiftc + ad-hoc подпись)
+# Сборка распространяемого «Камера собаки.app» (universal arm64 + x86_64) и dist/Камера-собаки.dmg.
+# Всё нужное — внутри приложения: node, ffmpeg, mediamtx (vendor.sh → vendor/out), eld-sender, node_modules
+# (homebridge + homebridge-camera-ffmpeg с patch-homekit.js), скрипты, заставка. Ни brew, ни Xcode у пользователя не нужны.
+# Сборка: ./vendor.sh (один раз), затем app/build.sh. Нужны Xcode Command Line Tools.
 set -e
-cd "${0:A:h}"
-APP="$HOME/Applications/Камера собаки.app"
-B=build; rm -rf $B; mkdir -p $B/icon.iconset
-swiftc -O -o $B/DogCam main.swift
-# иконка из эмодзи
+cd "${0:A:h}/.."
+ROOT=$PWD
+V=$ROOT/vendor/out
+for f in node ffmpeg mediamtx; do [ -x $V/$f ] || { echo "нет vendor/out/$f — сначала ./vendor.sh"; exit 1; }; done
+VERSION=$(git describe --tags --always 2>/dev/null || echo dev)
+SHORT=2.0
+MIN=13.5            # node 24 требует macOS 13.5+
+NAME="Камера собаки"
+B=$ROOT/dist/build; rm -rf $B; mkdir -p $B/icon.iconset
+APP="$ROOT/dist/$NAME.app"
+
+uni() {  # uni <out> <swift-файлы…> [-- флаги] — universal-бинарник из Swift
+  local out=$1; shift
+  swiftc -O -target arm64-apple-macos$MIN -o $out.arm64 "$@"
+  swiftc -O -target x86_64-apple-macos$MIN -o $out.x86_64 "$@"
+  lipo -create $out.arm64 $out.x86_64 -output $out; rm $out.arm64 $out.x86_64
+}
+echo "• приложение"; uni $B/DogCam app/main.swift
+echo "• eld-sender"; uni $B/eld-sender eld-sender/main.swift
+
+echo "• иконка"
 cat > $B/icon.swift <<'S'
 import Cocoa
 let s = Int(CommandLine.arguments[2])!
@@ -24,20 +43,42 @@ for x in 16 32 128 256 512; do
   $B/mkicon $B/icon.iconset/icon_${x}x${x}@2x.png $((x*2))
 done
 iconutil -c icns $B/icon.iconset -o $B/AppIcon.icns
-rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp $B/DogCam "$APP/Contents/MacOS/DogCam"; cp $B/AppIcon.icns ui.html "$APP/Contents/Resources/"
+
+echo "• node_modules (npm ci + patch-homekit.js)"
+NODE_DIR=$ROOT/vendor/src/node-$(uname -m | sed 's/x86_64/x64/')
+mkdir -p $B/npm && cp package.json package-lock.json patch-homekit.js $B/npm/
+(cd $B/npm && PATH="$NODE_DIR/bin:/usr/bin:/bin" npm ci --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error \
+   && PATH="$NODE_DIR/bin:/usr/bin:/bin" node patch-homekit.js)
+rm -rf $B/npm/node_modules/.bin $B/npm/node_modules/.package-lock.json
+# Matter в мосте не используется: Homebridge грузит matter.js только если он включён в конфиге (−144 МБ)
+rm -rf $B/npm/node_modules/@matter
+
+echo "• бандл"
+rm -rf "$APP"; R="$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$R/bin" "$R/eld-sender" "$R/scripts" "$R/placeholder" "$R/licenses"
+cp $B/DogCam "$APP/Contents/MacOS/DogCam"
+cp $B/AppIcon.icns app/ui.html "$R/"
+cp $V/node $V/ffmpeg $V/mediamtx "$R/bin/"
+cp $B/eld-sender "$R/eld-sender/eld-sender"         # путь ../../../eld-sender/eld-sender из плагина (patch-homekit.js)
+cp -R $B/npm/node_modules "$R/node_modules"
+cp app/scripts/*.sh "$R/scripts/"; chmod +x "$R/scripts/"*.sh
+cp placeholder/placeholder.png "$R/placeholder/"
+cp $V/LICENSE.* $V/VERSIONS.txt "$R/licenses/"
+cp THIRD_PARTY.md "$R/licenses/" 2>/dev/null || true
 cat > "$APP/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleName</key><string>Камера собаки</string>
-<key>CFBundleDisplayName</key><string>Камера собаки</string>
+<key>CFBundleName</key><string>$NAME</string>
+<key>CFBundleDisplayName</key><string>$NAME</string>
 <key>CFBundleIdentifier</key><string>io.github.po-sc.dogcam</string>
 <key>CFBundleExecutable</key><string>DogCam</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.0</string>
-<key>LSMinimumSystemVersion</key><string>12.0</string>
+<key>CFBundleShortVersionString</key><string>$SHORT</string>
+<key>CFBundleVersion</key><string>$VERSION</string>
+<key>LSMinimumSystemVersion</key><string>$MIN</string>
+<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSCameraUsageDescription</key><string>Показывать комнату в приложении «Дом» (стрим, без записи).</string>
 <key>NSMicrophoneUsageDescription</key><string>Передавать звук из комнаты в приложение «Дом».</string>
@@ -45,8 +86,42 @@ cat > "$APP/Contents/Info.plist" <<P
 <key>NSBonjourServices</key><array><string>_hap._tcp</string></array>
 </dict></plist>
 P
-# Подпись сертификатом разработчика (если есть): разрешение macOS на камеру/микрофон
-# привязывается к сертификату и не слетает при пересборке. Иначе — ad-hoc.
-ID=$(security find-identity -v -p codesigning | grep -o '"Apple Development[^"]*"' | head -1 | tr -d '"')
-if [ -n "$ID" ]; then codesign --force --deep -s "$ID" "$APP"; else codesign --force --deep -s - "$APP"; fi
-echo "собрано: $APP"
+
+# Подпись: Developer ID (если есть) → Apple Development → ad-hoc.
+# Стабильная подпись важна: разрешения macOS (камера, микрофон) привязаны к ней и не слетают при обновлении.
+ID=${SIGN_ID:-$(security find-identity -v -p codesigning | grep -o '"Developer ID Application[^"]*"' | head -1 | tr -d '"')}
+[ -z "$ID" ] && ID=$(security find-identity -v -p codesigning | grep -o '"Apple Development[^"]*"' | head -1 | tr -d '"')
+[ -z "$ID" ] && ID=-
+echo "• подпись: $ID"
+OPTS=(--force --timestamp=none -s "$ID")
+[[ "$ID" == Developer\ ID* ]] && OPTS=(--force --timestamp --options runtime -s "$ID")
+ENT=$B/node.entitlements   # node (V8) с hardened runtime нужен JIT
+cat > $ENT <<E
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>com.apple.security.cs.allow-jit</key><true/>
+<key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>
+<key>com.apple.security.device.camera</key><true/>
+<key>com.apple.security.device.audio-input</key><true/>
+</dict></plist>
+E
+for f in "$R/bin/ffmpeg" "$R/bin/mediamtx" "$R/eld-sender/eld-sender"; do codesign "${OPTS[@]}" --entitlements $ENT "$f"; done
+codesign "${OPTS[@]}" --entitlements $ENT "$R/bin/node"
+codesign "${OPTS[@]}" --entitlements $ENT "$APP"
+codesign --verify --deep --strict "$APP" && echo "  подпись ок"
+
+echo "• dmg"
+DMG="$ROOT/dist/Камера-собаки-$SHORT.dmg"
+S=$B/dmg; rm -rf $S; mkdir -p $S
+ditto "$APP" "$S/$NAME.app"
+ln -s /Applications "$S/Программы (Applications)"
+cp app/dmg-readme.txt "$S/Как установить.txt"
+L="$S/Лицензии и исходники"; mkdir -p "$L"
+cp $V/LICENSE.* $V/VERSIONS.txt THIRD_PARTY.md "$L/"
+cp -R $V/sources "$L/sources"
+cp vendor.sh "$L/sources/vendor.sh"          # как собран ffmpeg (GPL: «скрипты управления сборкой»)
+rm -f "$DMG"
+hdiutil create -quiet -volname "$NAME" -srcfolder $S -fs HFS+ -format ULFO "$DMG"
+[ "$ID" != "-" ] && codesign --force -s "$ID" "$DMG"
+du -sh "$APP" "$DMG"
+echo "собрано: $DMG"
