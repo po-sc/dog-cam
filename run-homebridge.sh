@@ -15,4 +15,6 @@ for i in 1 2 3 4 5 6; do
   sleep 5   # пока пользователь отвечает на запрос macOS
 done
 echo "$(date '+%F %T') LOCALNET $R (шлюз $GW)" >> "$DIR/homebridge.log"
+# сторож потока: mediamtx + заставка «Камера выключена», когда камера выключена
+nohup /bin/zsh "$DIR/stream-keeper.sh" >/dev/null 2>&1 &
 exec /usr/bin/caffeinate -ims node "$DIR/node_modules/homebridge/bin/homebridge" -U "$DIR/hb" -P "$DIR/node_modules" -T >> "$DIR/homebridge.log" 2>&1

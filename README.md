@@ -14,6 +14,7 @@
 - `patch-homekit.js` — патч плагина (запускать после каждого `npm i`): профиль/уровень H.264 из запроса iPhone, `-bf 0`, ретранслятор (RTP уходит с объявленного адреса/порта — иначе Apple его выбрасывает), звук через `eld-sender`.
 - `eld-sender/` — AAC-ELD с кадром 480 (ffmpeg `aac_at` даёт 512), упаковка RFC 3640 (без AU-заголовка «Дом» звук не играет). Сборка: `cd eld-sender && swiftc -O main.swift -o eld-sender`.
 - `reset-pairing.sh` — новый идентификатор моста и новый QR («You may need to reset the accessory»).
+- `stream-keeper.sh` — запускается вместе с Homebridge и держит mediamtx. Когда камера выключена, mediamtx сам крутит заставку `placeholder/placeholder.mp4` («Камера выключена», `alwaysAvailable`), и «Дом» показывает её без обрыва; при включении камеры поток бесшовно переходит обратно. Заставка рисуется `placeholder/make.swift`.
 - `test-stream.js` — проверка стрима без iPhone (3 типичных запроса, порт источника, звук).
 
 ## Установка

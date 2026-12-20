@@ -17,3 +17,7 @@ paths:
   dog:
     source: publisher
     record: false   # ничего не хранить на диске — только стрим
+    # камера выключена → mediamtx сам крутит заставку «Камера выключена», зрители не отключаются;
+    # камера включилась → поток бесшовно переходит на неё (формат заставки = формат камеры)
+    alwaysAvailable: true
+    alwaysAvailableFile: ./placeholder/placeholder.mp4

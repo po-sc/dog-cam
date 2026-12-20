@@ -12,13 +12,12 @@ MIC="${DOGCAM_MIC:-Микрофон MacBook Pro}"
 
 PIDS=()
 stop_cam() {
-  # захват, сервер RTSP и стримы плагина, которые из него читают (Homebridge не трогаем)
+  # только захват (камера и микрофон гаснут). Поток и mediamtx остаются: mediamtx сам переключится
+  # на заставку «Камера выключена» (alwaysAvailable). Без Homebridge mediamtx не нужен.
   pkill -f "^ffmpeg .*avfoundation" 2>/dev/null
-  pkill -f "^mediamtx $DIR/mediamtx.yml" 2>/dev/null
-  pkill -f "^/opt/homebrew/bin/ffmpeg .*rtsp://127.0.0.1:8554/dog" 2>/dev/null
   sleep 2   # кто не завершился по-хорошему — принудительно
   pkill -9 -f "^ffmpeg .*avfoundation" 2>/dev/null
-  pkill -9 -f "^mediamtx $DIR/mediamtx.yml" 2>/dev/null
+  pgrep -x homebridge >/dev/null || pkill -f "^mediamtx $DIR/mediamtx.yml" 2>/dev/null
 }
 cleanup() {
   trap - INT TERM HUP EXIT
@@ -40,10 +39,12 @@ echo "   камера: $CAMERA, микрофон: $MIC"
 caffeinate -ims -w $$ &
 PIDS+=($!)
 
-# 2. Локальный RTSP-сервер (без записи)
-mediamtx "$DIR/mediamtx.yml" >> "$DIR/mediamtx.log" 2>&1 &
-PIDS+=($!)
-sleep 1
+# 2. Локальный RTSP-сервер (без записи): если его уже держит сторож потока — используем его
+if ! pgrep -f "^mediamtx $DIR/mediamtx.yml" >/dev/null; then
+  mediamtx "$DIR/mediamtx.yml" >> "$DIR/mediamtx.log" 2>&1 &
+  sleep 1
+fi
+# пока камера не публикует, mediamtx сам отдаёт заставку (alwaysAvailable); захват её заменит
 
 # 3. Захват камеры и микрофона (перезапуск, если упадёт)
 (

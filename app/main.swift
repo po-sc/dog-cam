@@ -53,6 +53,7 @@ struct Snap {
     var captureCrashRecent = false     // захват падал за последние 30 с
     var bridgePortBusy = false         // последний старт Homebridge упал: порт занят
     var localNetDenied = false         // macOS «Локальная сеть» запрещена — видео на iPhone не уйдёт
+    var placeholder = false            // в потоке заставка «Камера выключена» (mediamtx alwaysAvailable)
 
     static func read() -> Snap {
         var s = Snap()
@@ -62,6 +63,8 @@ struct Snap {
         s.streams = count(sh("pgrep -f '^/opt/homebrew/bin/ffmpeg .*srtp://'"))
         s.camScript = !sh("pgrep -f '^/bin/zsh .*dog-cam/Камера собаки.command'").isEmpty
         s.capture = !sh("pgrep -f '^ffmpeg .*avfoundation'").isEmpty
+        // камера выключена, а mediamtx работает → в потоке заставка (alwaysAvailable)
+        s.placeholder = !s.capture && !sh("pgrep -f '^mediamtx .*dog-cam/mediamtx.yml'").isEmpty
         if s.capture, let d = sh("curl -s --max-time 1 http://127.0.0.1:9997/v3/paths/get/dog").data(using: .utf8),
            let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
             s.streamReady = (j["ready"] as? Bool) ?? false
@@ -211,7 +214,8 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         } else if s.capture {
             c["mode"] = "stopping"; c["title"] = "Выключается"; c["detail"] = ""
         } else {
-            c["mode"] = "off"; c["title"] = "Выкл."; c["detail"] = "Камера выключена. Нажми плитку, чтобы включить."
+            c["mode"] = "off"; c["title"] = s.placeholder ? "Выкл. · заставка" : "Выкл."
+            c["detail"] = s.placeholder ? "В «Доме» показывается заставка «Камера выключена». Огонёк и микрофон выключены." : "Камера выключена. Нажми плитку, чтобы включить."
         }
 
         let bridgeOK = (b["mode"] as? String) == "on", camOK = (c["mode"] as? String) == "on"
@@ -220,7 +224,8 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             hint = s.streams > 0 ? ["tag": "Эфир", "level": "ok", "text": "Сейчас смотрят: \(s.streams)."]
                 : (s.homeConnections > 0 ? ["tag": "Готово", "level": "ok", "text": "Готово. В «Доме» звук включается ползунком справа вверху — потяни его."]
                    : ["tag": "Готово", "level": "warn", "text": "Подключений нет — вне дома смотреть не получится без HomePod / Apple TV в этой сети."])
-        } else if bridgeOK { hint = ["tag": "Внимание", "level": "warn", "text": "Камера выключена — в «Доме» будет чёрный экран."] }
+        } else if bridgeOK { hint = s.placeholder ? ["tag": "Пауза", "level": "off", "text": "Камера выключена — в «Доме» идёт заставка «Камера выключена»."]
+                                                 : ["tag": "Внимание", "level": "warn", "text": "Камера выключена — заставка запускается…"] }
         else if camOK { hint = ["tag": "Внимание", "level": "warn", "text": "Камера работает, но Homebridge выключен — в «Доме» не посмотреть."] }
         else { hint = ["tag": "Пауза", "level": "off", "text": "Всё выключено."] }
 
